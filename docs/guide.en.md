@@ -177,6 +177,12 @@ and plays it in place of the still.
     the eye to the album and the lyrics.
   - **빛이 천천히 움직이기** (drifting light): a soft light crosses the frame slowly, about once a
     minute. On by default.
+  - **간주에 막대** (bars in the interlude): on an empty line of the lyrics, where nobody sings, 28
+    rounded bars move with the music in the band's place. The middle bars follow the low notes and the
+    ends the high ones; the row is mirrored up and down and left and right and lower towards its ends.
+    The bars come in once the list rests on the empty line and are gone 0.3 s before the next line's
+    first letter, or when the list starts to move if that is earlier. A gap too short for that, and the
+    empty line at the end of the song, get none. Wide case and disc only; off by default.
   - Background tone: **그대로** (as is), **따뜻하게** (warm), **차갑게** (cool), **흑백** (black and
     white) or **표지 색** (the cover's most telling colour).
 - **시작과 끝** (start and end)
