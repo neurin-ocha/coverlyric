@@ -937,11 +937,12 @@ def disc_print(art: Image.Image, radius: int) -> Image.Image:
 class Disc:
     """A CD: silver, the print from disc_print turned clockwise, a clear inner ring, a centre hole and a
     thin silver rim. Only the print turns, so everything else is drawn once; the rings replace the
-    pixels under them, as ImageDraw does, through a mask of exactly those pixels."""
+    pixels under them, as ImageDraw does, through a mask of exactly those pixels. `resample` is how
+    the print turns: bicubic for a video to keep, nearest (far quicker) for a draft."""
 
-    def __init__(self, face: Image.Image, radius: int):
+    def __init__(self, face: Image.Image, radius: int, resample: int = Image.BICUBIC):
         size = radius * 2
-        self.face = face
+        self.face, self.resample = face, resample
         self.silver = silver(radius)
         self.rings = Image.new("RGBA", (size, size), (0, 0, 0, 0))
         self.ring_mask = Image.new("L", (size, size), 0)
@@ -962,7 +963,7 @@ class Disc:
     def at(self, turn: float) -> Image.Image:
         """The disc turned by `turn` degrees clockwise."""
         disc = self.silver.copy()
-        disc.alpha_composite(self.face.rotate(-turn, Image.BICUBIC))
+        disc.alpha_composite(self.face.rotate(-turn, self.resample))
         disc.paste(self.rings, (0, 0), self.ring_mask)
         disc.alpha_composite(self.rim)
         disc.putalpha(ImageChops.multiply(disc.getchannel("A"), self.hole))
@@ -1514,9 +1515,11 @@ def painter(
     style: Style,
     shared: str | None = None,
     moving: tuple[str, anim.Timing] | None = None,
+    draft: bool = False,
 ) -> Painter:
     """The painter for these inputs, kept while scene() still returns the same layers (the page
-    clears scene's cache when a file is replaced) and the moving picture's files are unchanged."""
+    clears scene's cache when a file is replaced) and the moving picture's files are unchanged.
+    `draft` (a quick render) takes a Short's quicker drawing; the other looks draw as they are."""
     if song.video:
         from . import overlay
 
@@ -1524,7 +1527,7 @@ def painter(
     if is_upright(style):
         from . import tall
 
-        return tall.painter(lines, song, style)
+        return tall.painter(lines, song, style, draft)
     if style.layout == "player":
         from . import player
 
@@ -1556,8 +1559,8 @@ def attached(name: str) -> shared_memory.SharedMemory:
 def render_chunk(args) -> list[int]:
     """Draw frames start..stop into the chunk's slots of the shared frame memory and say which slot
     holds each frame. Pickling 8 MB frames back to the main process cost more than drawing them."""
-    start, stop, step, lines, song, style, turns, moving, frames, first = args
-    p = painter(lines, song, style, turns, moving)
+    start, stop, step, lines, song, style, turns, moving, frames, draft, first = args
+    p = painter(lines, song, style, turns, moving, draft)
     fps = rate(style)
     buf = attached(frames).buf
     slots, slot, last = [], first - 1, None
@@ -1928,6 +1931,7 @@ def encode(
             turns and turns.name,
             moving,
             frames.name,
+            quick,
             0,
         )
         for s in range(begin, total, span_n)
