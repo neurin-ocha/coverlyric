@@ -613,12 +613,18 @@ def hook_band(style: render.Style, fr: Frame) -> Image.Image:
 class Painter:
     """The upright frames of one song and style. The background, title, cover and bands are drawn
     once; a frame adds the lines, and a frame whose lines stand where they stood is the last one
-    again. With the disc look the disc turns under the bands on every frame."""
+    again. With the disc look the disc turns under the bands on every frame. A draft (a quick
+    render) turns the disc by the nearest pixel and lays only the drawn part of each layer, so its
+    frame differs from the kept video's only on the disc."""
 
     def __init__(
-        self, lines: tuple[tuple[float, str], ...], song: render.Song, style: render.Style
+        self,
+        lines: tuple[tuple[float, str], ...],
+        song: render.Song,
+        style: render.Style,
+        draft: bool = False,
     ):
-        self.song, self.style = song, style
+        self.song, self.style, self.draft = song, style, draft
         self.letter = style.highlight == "letter"
         given = {(start, text): by_word(text, times) for start, text, times in song.letters}
         # Per line, its letter times; a line comes in no later than its first letter.
@@ -675,7 +681,7 @@ class Painter:
         self.wear = None
         if style.disc_wear == "worn":
             face, self.wear = worn(face, radius)
-        self.cd = render.Disc(face, radius)
+        self.cd = render.Disc(face, radius, Image.NEAREST if self.draft else Image.BICUBIC)
         self.veil = Image.new("RGBA", (side, side), (0, 0, 0, 0))
         self.veil.putalpha(self.cd.at(0).getchannel("A").point(lambda v: round(v * DISC_DIM)))
         self.shade = Image.new("RGBA", (side + 160, side + 160), (0, 0, 0, 0))
@@ -686,6 +692,10 @@ class Painter:
         if fr.bar:
             self.bars = Image.new("RGBA", (fr.w, fr.h), (0, 0, 0, 0))
             draw_bars(self.bars, style, fr)
+            self.bands = [
+                (self.bars.crop(box), box[:2])
+                for box in ((0, 0, fr.w, fr.bar), (0, fr.h - fr.bar, fr.w, fr.h))
+            ]
 
     def turn(self, t: float) -> float:
         """The disc's turn at the video's own time t (song time while the clip plays)."""
@@ -726,9 +736,12 @@ class Painter:
         cd.alpha_composite(self.veil)
         # The wear catches the light over the darkened disc, so it stays visible.
         if self.wear is not None:
-            cd.alpha_composite(self.wear.rotate(-turn, Image.BICUBIC))
+            cd.alpha_composite(self.wear.rotate(-turn, self.cd.resample))
         img.alpha_composite(cd, (x, y))
-        if self.bars is not None:
+        if self.bars is not None and self.draft:
+            for band, at in self.bands:
+                img.alpha_composite(band, at)
+        elif self.bars is not None:
             img.alpha_composite(self.bars)
         return img
 
@@ -813,7 +826,10 @@ class Painter:
             for i, row in enumerate(part["rows"]):
                 y = part["centre"] + (i - (len(part["rows"]) - 1) / 2) * pitch
                 render.lettered(d, (fr.cx, y), row, f, alpha, self.ink)
-        img.alpha_composite(layer)
+        if not self.draft:
+            img.alpha_composite(layer)
+        elif drawn := layer.getbbox():
+            img.alpha_composite(layer.crop(drawn), drawn[:2])
         return img
 
     def image(self, t: float, state: tuple | None = None) -> Image.Image:
@@ -872,14 +888,17 @@ _painters: dict = {}
 
 
 def painter(
-    lines: tuple[tuple[float, str], ...], song: render.Song, style: render.Style
+    lines: tuple[tuple[float, str], ...],
+    song: render.Song,
+    style: render.Style,
+    draft: bool = False,
 ) -> Painter:
-    key = (lines, song, style, render.stamp(song.art))
+    key = (lines, song, style, render.stamp(song.art), draft)
     found = _painters.get(key)
     if found is None:
         if len(_painters) >= 2:
             _painters.pop(next(iter(_painters)))
-        found = _painters[key] = Painter(lines, song, style)
+        found = _painters[key] = Painter(lines, song, style, draft)
     return found
 
 
