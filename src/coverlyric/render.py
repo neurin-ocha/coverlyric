@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from . import anim, fonts, media
+from . import anim, fonts, interlude, media
 
 # 24 fps: the slow turn of the disc and the eased lyric list look the same as at 30, with a fifth
 # fewer frames to draw and encode.
@@ -132,6 +132,9 @@ class Style:
     intro: float = 0.0  # seconds of a full-frame title card at the start, ended by the first line
     opening: bool = True  # in a long intro the title and the artist show in the lyric panel
     drift: bool = True  # a soft light drifts slowly over the frame
+    # 16:9 case and disc: while nobody sings (an empty line), "bars" moving with the music in the
+    # band's place (interlude.py); "none" leaves the panel empty.
+    interlude: str = "none"
     lead: float = 0.0  # seconds of silence before the song starts
     tail: float = 0.0  # seconds of silence after the song ends
     shape: str = "wide"  # wide (16:9) or one of UPRIGHT: tall (9:16), square (1:1), portrait (4:5)
@@ -1358,6 +1361,7 @@ class Painter:
         self.intro = intro_end(lines, style)
         self.card = intro_card(song, style, stamped) if self.intro > 0 else None
         self.steps = opening_steps(lines, style)
+        self.gap_bars = bars_of(lines, song, style)
         self.opening = opening_panel(song, style) if self.steps else None
         if shared and self.disc is not None and not tucked and (turning := turn_set(style)):
             self.turns = Turns(shared, *turning)
@@ -1378,6 +1382,7 @@ class Painter:
                 1.0,
                 0.0,
                 None,
+                None,
             )  # the card hides the frame: every such frame is the same
         disc = None
         if self.disc is not None:
@@ -1390,11 +1395,21 @@ class Painter:
         picture = self.timing.index(t) if self.timing else None
         title = opening_at(t, self.steps)
         glow = light_at(t) if self.style.drift else None
-        return disc, panel_position(t, self.lines, self.style), bar, picture, cover, title, glow
+        bars = self.gap_bars.state(t) if self.gap_bars else None
+        return (
+            disc,
+            panel_position(t, self.lines, self.style),
+            bar,
+            picture,
+            cover,
+            title,
+            glow,
+            bars,
+        )
 
     def image(self, t: float, state: tuple | None = None) -> Image.Image:
         """The frame at t, RGBA."""
-        disc, pos, bar, picture, cover, title, glow = state or self.state(t)
+        disc, pos, bar, picture, cover, title, glow, bars = state or self.state(t)
         if cover == 1:
             return self.card.copy()
         g = self.g
@@ -1415,6 +1430,14 @@ class Painter:
         elif self.over:
             place(img, *self.over)
         place(img, panel_at(pos, self.lines, self.style), *g.panel[:2])
+        if bars is not None:
+            size = (g.panel[2] - g.panel[0], g.panel[3] - g.panel[1])
+            rgb = band_rgb(self.style)
+            place(
+                img,
+                interlude.draw(size, bars, g.row, self.style.panel_scale, rgb, SS),
+                *g.panel[:2],
+            )
         if title > 0:
             place(img, faded(self.opening, title), *g.panel[:2])
         if bar is not None:
@@ -1466,6 +1489,20 @@ class Painter:
         raw = self.image(t, state).tobytes()
         self.last = (state, raw)
         return raw
+
+
+def bars_of(
+    lines: tuple[tuple[float, str], ...], song: Song, style: Style
+) -> interlude.Bars | None:
+    """The interlude bars of this song, or None when the style has none or no gap is long enough.
+    Lines are on the video's clock (padded); the letter times and the audio file on the song's."""
+    if style.interlude != "bars" or not song.audio or not lines:
+        return None
+    lead = song.lead
+    firsts = {round(s + lead, 3): times[0] + lead for s, _, times in song.letters if times}
+    letters = {k: firsts[key] for k, (s, _) in enumerate(lines) if (key := round(s, 3)) in firsts}
+    found = interlude.gaps(lines, moves(tuple(s for s, _ in lines)), letters)
+    return interlude.Bars(found, song.audio, lead, rate(style)) if found else None
 
 
 _painters: dict = {}

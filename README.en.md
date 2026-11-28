@@ -31,7 +31,8 @@ Windows Settings > **Apps** also keeps the data folder.
 3. **타이밍** (timing): click **자동으로 맞추기** (time automatically). Listen to and fix only the
    lines with a dotted border.
 4. **꾸미기** (decorate): drag the album and the lyrics on the preview, and pick the album shape, the
-   font and the colours.
+   font and the colours. Bars that move with the music can fill the band's place in an interlude with
+   no lyrics.
 5. **만들기** (make): **영상 만들기** → **확인**. The video and its subtitles (SRT, LRC) go to the
    **저장 위치** (save folder).
 

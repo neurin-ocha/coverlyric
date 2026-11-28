@@ -1018,6 +1018,7 @@ function fillLook() {
   $("bar").checked = s.bar;
   $("fade").checked = s.fade;
   for (const key of ["opening", "drift"]) $(key).checked = s[key];
+  $("interlude").checked = s.interlude === "bars";
   $("title-image-clear").hidden = !state.has_title_image;
   $("height").value = String(s.height);
   $("fps").value = String(s.fps);
@@ -2258,6 +2259,7 @@ function bind() {
   $("intro").addEventListener("change", (e) => { state.style.intro = Number(e.target.value); scheduleSync(0); });
   $("bar").addEventListener("change", (e) => { state.style.bar = e.target.checked; scheduleSync(0); });
   $("fade").addEventListener("change", (e) => { state.style.fade = e.target.checked; scheduleSync(0); });
+  $("interlude").addEventListener("change", (e) => { state.style.interlude = e.target.checked ? "bars" : "none"; scheduleSync(0); });
   for (const key of ["opening", "drift"]) {
     $(key).addEventListener("change", (e) => {
       state.style[key] = e.target.checked;
