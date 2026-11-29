@@ -671,6 +671,9 @@ class Painter:
                 (self.frame.w, self.frame.h),
                 self.length(),
                 self.fps,
+                discfx.scale(media.samples(song.audio, discfx.RATE)[:, 0], discfx.RATE)
+                if style.disc_shake > 0
+                else (1.0, 1.0),
             )
 
     def length(self) -> float:

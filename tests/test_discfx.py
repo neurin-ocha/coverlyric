@@ -30,13 +30,14 @@ def clicks(seconds: float, every: float, rate: int = RATE) -> np.ndarray:
 
 def test_louder_frames_read_louder():
     sound = np.concatenate([np.full(RATE, 0.01), np.full(RATE, 0.5)]).astype(np.float32)
-    loud = discfx.loudness(sound, RATE, 30, loop=False)
-    assert len(loud) == 60
-    assert loud[:20].max() < 0.2 and loud[-20:].min() > 0.8
+    loud = discfx.loudness(sound, RATE, loop=False)
+    assert len(loud) == 41  # 20 a second
+    assert loud[:15].max() < 0.2 and loud[25:36].min() > 0.8
 
 
 def test_onsets_land_on_the_hits():
-    low, full = discfx.onsets(clicks(2.0, 0.5), RATE, loop=False)
+    sound = clicks(2.0, 0.5)
+    low, full = discfx.onsets(sound, RATE, False, discfx.scale(sound, RATE))
     assert len(low) == 200
     peaks = sorted(np.argsort(low)[-4:])
     assert [round(p / 100 * 4) / 4 for p in peaks] == [0.25, 0.75, 1.25, 1.75]
@@ -44,14 +45,16 @@ def test_onsets_land_on_the_hits():
 
 
 def test_a_loops_measures_are_the_parts_own_length():
-    low, _ = discfx.onsets(clicks(2.0, 0.5), RATE, loop=True)
+    sound = clicks(2.0, 0.5)
+    low, _ = discfx.onsets(sound, RATE, True, discfx.scale(sound, RATE))
     assert len(low) == 200
 
 
 def test_the_disc_rests_in_silence_and_moves_on_the_beat():
     still = discfx.Motion(np.zeros(300), np.zeros(300), 3.0, 30, 250)
     assert {pose for pose in still.poses} == {(0.0, 0.0, 0.0)}
-    low, full = discfx.onsets(clicks(3.0, 0.5), RATE, loop=True)
+    sound = clicks(3.0, 0.5)
+    low, full = discfx.onsets(sound, RATE, True, discfx.scale(sound, RATE))
     moved = discfx.Motion(low, full, 3.0, 30, 250)
     assert max(abs(y) for _, _, y in moved.poses) > 0.5
     assert max(abs(ty) for _, ty, _ in moved.poses) > 0.2
@@ -124,7 +127,7 @@ def test_the_lead_glows_with_its_own_sound(tmp_path):
     painter = loop_painter(tmp_path, loop_lead=3.0, loop_blend=0.5)
     fx = painter.fx
     assert painter.length() == pytest.approx(8.5)
-    assert len(fx.loud) == round(8.5 * fx.fps)
+    assert len(fx.loud) == 1 + 8.5 * discfx.LEVELS
     assert fx.level(round(3.0 * fx.fps)) < 0.1
     assert min(fx.level(round(s * fx.fps)) for s in (6.0, 7.0, 8.0)) > 0.9
 

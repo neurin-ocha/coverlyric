@@ -12,7 +12,6 @@ meets."""
 
 from __future__ import annotations
 
-import itertools
 import math
 from dataclasses import dataclass
 
@@ -21,6 +20,7 @@ from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 RATE = 48000
 ONSETS = 100  # a second
+LEVELS, WINDOW = 20, 2048 / 22050  # loudness values a second, and the seconds each one hears
 EASE = 0.4  # seconds
 SPREAD = 40  # px the warm glow sits right of the disc and the cool one left
 STEP = 0.005  # seconds a step of the motion's springs
@@ -35,48 +35,63 @@ def amount(value: float) -> float:
     return min(1.0, max(0.0, value))
 
 
-def loudness(sound: np.ndarray, rate: int, fps: int, loop: bool) -> np.ndarray:
-    """Per video frame, 0 to 1: RMS in dB from its 10th percentile to its 95th, smoothed over 13
-    frames."""
-    frames = max(1, round(len(sound) / rate * fps))
-    edges = np.round(np.arange(frames + 1) * rate / fps).astype(int)
-    rms = np.array(
-        [
-            np.sqrt(np.mean(sound[a:b] ** 2) + 1e-12) if b > a else 1e-6
-            for a, b in itertools.pairwise(edges)
-        ]
-    )
-    db = 20 * np.log10(rms)
+def loudness(sound: np.ndarray, rate: int, loop: bool) -> np.ndarray:
+    """LEVELS a second, 0 to 1: RMS over WINDOW seconds centred on each moment, in dB from its 10th
+    percentile to its 95th, smoothed over 9 values."""
+    hop, size = rate // LEVELS, round(WINDOW * rate)
+    count = 1 + len(sound) // hop
+    padded = np.pad(sound, size // 2, mode="wrap" if loop else "constant")
+    if len(padded) < size + (count - 1) * hop:
+        padded = np.pad(padded, (0, size + (count - 1) * hop - len(padded)))
+    windows = np.lib.stride_tricks.sliding_window_view(padded, size)[::hop][:count]
+    db = 20 * np.log10(np.sqrt(np.mean(windows**2, axis=1)) + 1e-6)
     lo, hi = np.percentile(db, 10), np.percentile(db, 95)
-    level = np.clip((db - lo) / (hi - lo + 1e-9), 0, 1)
-    window = np.hanning(13)
-    window /= window.sum()
-    padded = np.pad(level, 6, mode="wrap" if loop else "edge")
-    return np.convolve(padded, window, mode="valid").astype(np.float32)
+    level = np.clip((db - lo) / (hi - lo + 1e-6), 0, 1)
+    smooth = np.hanning(9)
+    smooth /= smooth.sum()
+    if loop:
+        return np.convolve(np.pad(level, 4, mode="wrap"), smooth, mode="valid").astype(np.float32)
+    return np.convolve(level, smooth, mode="same").astype(np.float32)
 
 
-def onsets(sound: np.ndarray, rate: int, loop: bool) -> tuple[np.ndarray, np.ndarray]:
-    """Spectral flux, 100 a second, from 30 to 180 Hz (low) and from 180 to 6000 Hz (full), each
-    scaled by its 99th percentile. One value per hundredth of the part: the last windows reach past
-    its end into silence, or for a loop into its start."""
+def flux(sound: np.ndarray, rate: int) -> tuple[np.ndarray, np.ndarray]:
+    """Spectral flux, ONSETS a second, from 30 to 180 Hz (low) and from 180 to 6000 Hz (full),
+    unscaled."""
     size, hop = 1024, rate // ONSETS
+    if len(sound) < size:
+        sound = np.pad(sound, (0, size - len(sound)))
+    windows = np.lib.stride_tricks.sliding_window_view(sound, size)[::hop] * np.hanning(size)
+    mag = np.abs(np.fft.rfft(windows, axis=1))
+    freq = np.fft.rfftfreq(size, 1 / rate)
+
+    def band(f0: float, f1: float) -> np.ndarray:
+        m = np.log1p(30 * mag[:, (freq >= f0) & (freq < f1)])
+        return np.concatenate([[0.0], np.maximum(m[1:] - m[:-1], 0).sum(axis=1)])
+
+    return band(30, 180), band(180, 6000)
+
+
+def scale(song: np.ndarray, rate: int) -> tuple[float, float]:
+    """What the onsets are divided by: the 99th percentile of each band over the whole song, so a
+    part moves the disc as strongly as it stands out in its song."""
+    low, full = flux(song, rate)
+    return float(np.percentile(low[1:], 99)) + 1e-9, float(np.percentile(full[1:], 99)) + 1e-9
+
+
+def onsets(
+    sound: np.ndarray, rate: int, loop: bool, by: tuple[float, float]
+) -> tuple[np.ndarray, np.ndarray]:
+    """The flux of `sound` divided by `by` (scale), one value per hundredth of it: the last windows
+    reach past its end into silence, or for a loop into its start."""
+    size = 1024
     count = max(1, round(len(sound) / rate * ONSETS))
     if loop:
         played = np.concatenate([sound, sound, np.resize(sound, size)])
     else:
         played = np.pad(sound, (0, size))
-    windows = np.lib.stride_tricks.sliding_window_view(played, size)[::hop] * np.hanning(size)
-    mag = np.abs(np.fft.rfft(windows, axis=1))
-    freq = np.fft.rfftfreq(size, 1 / rate)
-
-    def flux(f0: float, f1: float) -> np.ndarray:
-        m = np.log1p(30 * mag[:, (freq >= f0) & (freq < f1)])
-        rise = np.concatenate([[0.0], np.maximum(m[1:] - m[:-1], 0).sum(axis=1)])
-        return rise / (np.percentile(rise, 99) + 1e-9)
-
-    low, full = flux(30, 180), flux(180, 6000)
+    low, full = flux(played, rate)
     start = count if loop else 0
-    return low[start : start + count], full[start : start + count]
+    return low[start : start + count] / by[0], full[start : start + count] / by[1]
 
 
 class Motion:
@@ -170,15 +185,17 @@ class Effects:
         frame: tuple[int, int],
         length: float,
         fps: int,
+        by: tuple[float, float] = (1.0, 1.0),
     ):
-        """`sound` is the video's own, from its first frame to its last (tall.Painter.heard)."""
+        """`sound` is the video's own, from its first frame to its last (tall.Painter.heard); `by`
+        scales its onsets (scale, over the whole song)."""
         cx, cy, radius = disc
         self.glow = amount(style.disc_glow)
         self.rainbow = amount(style.disc_rainbow)
         self.shake = amount(style.disc_shake)
         self.fps = fps
         self.loop = style.loop
-        self.loud = loudness(sound, RATE, self.fps, style.loop)
+        self.loud = loudness(sound, RATE, style.loop)
         self.glows: list[Glow] = []
         if self.glow:
             w, h = frame
@@ -195,12 +212,12 @@ class Effects:
         self.sheen = rainbow(2 * radius) if self.rainbow else None
         self.motion = None
         if self.shake:
-            low, full = onsets(sound, RATE, style.loop)
+            low, full = onsets(sound, RATE, style.loop, by)
             self.motion = Motion(low, full, length, self.fps, radius)
         self.frames = round(length * self.fps)
 
     def level(self, frame: int) -> float:
-        return float(self.loud[frame % len(self.loud)])
+        return float(self.loud[int(frame / self.fps * LEVELS) % len(self.loud)])
 
     def behind(self, img: Image.Image, frame: int) -> None:
         """The glow, over the backdrop and under the disc's shadow."""
