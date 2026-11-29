@@ -3,10 +3,12 @@ disc_glow, the cover's warm and cool colours glowing behind the CD, brighter as 
 disc_rainbow, a CD's rainbow sheen over its print, brighter as it gets louder; disc_shake, the CD
 tipping and bouncing on the beat.
 
-All three follow the part's own sound: its loudness per video frame, and its onsets in a low band
-(the kick) and a full band (the snap), 100 a second. For a loop both are measured as if the part
-played twice and the second time kept, so its first moments have its end before them; the
-motion also eases back to its first pose over its last EASE seconds, so the loop meets."""
+All three follow the video's own sound, frame by frame (tall.Painter.heard: the part, and for a loop
+the song before it mixed in at the end as the render mixes it): its loudness per video frame, and its
+onsets in a low band (the kick) and a full band (the snap), 100 a second. For a loop both are
+measured as if the video played twice and the second time kept, so its first moments have its end
+before them; the motion also eases back to its first pose over its last EASE seconds, so the loop
+meets."""
 
 from __future__ import annotations
 
@@ -16,8 +18,6 @@ from dataclasses import dataclass
 
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
-
-from . import media
 
 RATE = 48000
 ONSETS = 100  # a second
@@ -164,22 +164,20 @@ class Effects:
     def __init__(
         self,
         style,
-        audio: str,
+        sound: np.ndarray,
         cover: Image.Image,
         disc: tuple[int, int, int],
         frame: tuple[int, int],
-        part: tuple[float, float],
         length: float,
         fps: int,
     ):
+        """`sound` is the video's own, from its first frame to its last (tall.Painter.heard)."""
         cx, cy, radius = disc
-        first, last = part
         self.glow = amount(style.disc_glow)
         self.rainbow = amount(style.disc_rainbow)
         self.shake = amount(style.disc_shake)
         self.fps = fps
         self.loop = style.loop
-        sound = media.samples(audio, RATE, 1, first, last - first)[:, 0]
         self.loud = loudness(sound, RATE, self.fps, style.loop)
         self.glows: list[Glow] = []
         if self.glow:

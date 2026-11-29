@@ -1,6 +1,7 @@
 """The upright disc's glow, rainbow and shake (discfx.py): off unless set, following the part's
 sound, and a loop's motion meeting its start."""
 
+import wave
 from dataclasses import replace
 from pathlib import Path
 
@@ -85,3 +86,52 @@ def test_a_loops_shake_ends_in_its_first_pose():
     first = fx.on(cd, 0, 0, 0)
     last = fx.on(cd, 0, 0, fx.frames)
     assert first[0].size == last[0].size and first[1:] == last[1:]
+
+
+def noisy_then_quiet(path: Path, loud_until: float, seconds: float = 10.0) -> Path:
+    """A mono WAV: noise up to `loud_until`, then near silence."""
+    rate = 48000
+    rng = np.random.default_rng(2)
+    sound = rng.standard_normal(round(seconds * rate)) * 0.3
+    sound[round(loud_until * rate) :] *= 0.001
+    with wave.open(str(path), "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(rate)
+        w.writeframes((sound * 32767).astype(np.int16).tobytes())
+    return path
+
+
+def loop_painter(tmp_path, **loop) -> tall.Painter:
+    song = noisy_then_quiet(tmp_path / "song.wav", 4.0)
+    p = Project.load(DEMO / "demo.json")
+    style = replace(
+        tall.shorts(p.style),
+        upright_look="disc",
+        clip_from=4.0,
+        clip_to=10.0,
+        loop=True,
+        disc_glow=1.0,
+        **loop,
+    )
+    track = replace(p.song(), audio=str(song), duration=10.0)
+    return tall.Painter(((5.0, "가나"), (8.0, "다라")), track, style)
+
+
+def test_the_lead_glows_with_its_own_sound(tmp_path):
+    """A quiet part after a loud lead: the glow follows the video, quiet while the part plays and
+    loud once the lead comes in, 0.5 s before the part's end, to the video's last frame."""
+    painter = loop_painter(tmp_path, loop_lead=3.0, loop_blend=0.5)
+    fx = painter.fx
+    assert painter.length() == pytest.approx(8.5)
+    assert len(fx.loud) == round(8.5 * fx.fps)
+    assert fx.level(round(3.0 * fx.fps)) < 0.1
+    assert min(fx.level(round(s * fx.fps)) for s in (6.0, 7.0, 8.0)) > 0.9
+
+
+def test_a_loops_blend_glows_with_the_song_before_the_part(tmp_path):
+    painter = loop_painter(tmp_path, loop_blend=0.5)
+    fx = painter.fx
+    assert painter.length() == pytest.approx(6.0)
+    assert fx.level(round(3.0 * fx.fps)) < 0.1
+    assert fx.level(round(5.9 * fx.fps)) > 0.5

@@ -15,7 +15,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from . import discfx, fonts, render, timing
+from . import discfx, fonts, media, render, timing
 
 SHAPES = render.UPRIGHT
 SUFFIX = {
@@ -665,11 +665,10 @@ class Painter:
             cx, cy, side = disc_place(self.frame)
             self.fx = discfx.Effects(
                 style,
-                song.audio,
+                self.heard(),
                 render.square(song.art, render.stamp(song.art)),
                 (cx, cy, side // 2),
                 (self.frame.w, self.frame.h),
-                self.span,
                 self.length(),
                 self.fps,
             )
@@ -678,6 +677,33 @@ class Painter:
         """The video's length: the clip, and the lead less the blend."""
         first, last = self.span
         return last - first + self.lead - self.overlap
+
+    def heard(self) -> np.ndarray:
+        """The video's own sound, mono at discfx.RATE, mixed as the render mixes it: the part, and
+        for a loop the song before it coming in under its end, over the blend (loop_graph) or with a
+        loop lead from `blend` seconds before the end to the lead's own end (lead_graph)."""
+        first, last = self.span
+        rate = discfx.RATE
+        ahead = min(self.lead, first)
+        got = media.samples(self.song.audio, rate, 1, first - ahead, last - first + ahead)[:, 0]
+        cut = round(ahead * rate)
+        part, before = got[cut:].copy(), got[:cut]
+        if not len(before):
+            return part
+        n = len(part)
+        if self.lead > self.overlap:
+            start = max(0, n - round(self.overlap * rate))
+            part *= np.clip((n - np.arange(n)) / (LEAD_OUT * rate), 0, 1)
+            fade_in = np.clip(np.arange(len(before)) / (LEAD_IN * rate), 0, 1)
+        else:
+            start = n - len(before)
+            u = np.clip((np.arange(n) - start) / len(before), 0, 1)
+            part *= np.cos(u * np.pi / 2)
+            fade_in = np.sin(np.arange(len(before)) / len(before) * np.pi / 2)
+        mixed = np.zeros(max(n, start + len(before)), np.float32)
+        mixed[:n] = part
+        mixed[start : start + len(before)] += before * fade_in
+        return mixed
 
     def before(self, t: float) -> float:
         """The song time shown after t in the blend at the clip's end: from `lead` seconds before the
