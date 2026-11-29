@@ -707,6 +707,7 @@ class App:
         part = out.with_name(out.stem + ".making.mp4")
         tail: list[str] = []
         said = notice = ""
+        doubted: list[str] = []
         logged = 0
         for raw in proc.stdout:
             if self.proc is not proc:
@@ -725,10 +726,18 @@ class App:
             elif line.startswith("notice "):
                 notice = line[7:]
                 LOG.info("render %s", line)
+            elif m := re.match(r"check line (\d+) ", line):
+                doubted.append(m[1])
+                LOG.warning("render %s", line)
             elif line.startswith("error: "):
                 said = line[7:]
             elif line:
                 tail = (tail + [line])[-40:]
+        if doubted:
+            # The page has room for one sentence; the reasons stay in the log.
+            notice = " ".join(
+                [notice, f"타이밍을 다시 볼 줄: {', '.join(doubted)}번 (coverlyric.log에 이유)."]
+            ).strip()
         code = proc.wait()
         # A stopped or crashed child cannot remove its own part file.
         remove_part(part)

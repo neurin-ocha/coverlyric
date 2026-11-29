@@ -128,13 +128,13 @@ def entries(
 
 def trouble(times: list[float], start: float, end: float) -> str | None:
     """Why a line's aligned letter times are wrong, or None: its first letter LATE seconds or more
-    after the line starts, its last one at or after the next line (`end`), or all of them bunched
+    after the line starts, its last one at or after the next line (`end`), or two or more bunched
     into less than BUNCHED seconds a letter (or half the line, if that is less)."""
     if times[0] - start > LATE:
         return "late"
     if times[-1] >= end:
         return "past"
-    if times[-1] - times[0] < min(BUNCHED * len(times), 0.5 * (end - start)):
+    if len(times) > 1 and times[-1] - times[0] < min(BUNCHED * len(times), 0.5 * (end - start)):
         return "bunched"
     return None
 

@@ -672,6 +672,7 @@ def make_video(
     song = project.song()
     lines = project.preview_lines() if clip else tuple(timing.ready(project.lines))
     part = out.with_name(out.stem + ".making.mp4")
+    found = jobs.doubts(project, lambda text: print(f"check {text}", file=sys.stderr, flush=True))
     started = time.monotonic()
     try:
         notice = render.render(
@@ -691,6 +692,8 @@ def make_video(
     result = {"video": str(out), "seconds": round(time.monotonic() - started, 1)}
     if notice:
         result["notice"] = notice
+    if found:
+        result["doubts"] = found
     if not clip:
         jobs.beside(out, project, lines, song)
         for kind in ("srt", "lrc", "png"):
@@ -1086,6 +1089,8 @@ def text(result: dict) -> str:
     if "timed" in result:
         said = show_text(result)
         return "\n".join(result.get("changed", [])) + ("\n" if result.get("changed") else "") + said
+    if result.get("doubts"):
+        result = {**result, "doubts": ", ".join(str(row["n"]) for row in result["doubts"])}
     return "\n".join(f"{k}: {v}" for k, v in result.items())
 
 

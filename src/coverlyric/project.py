@@ -10,6 +10,7 @@ from __future__ import annotations
 import contextlib
 import hashlib
 import json
+import math
 import os
 import sys
 import time
@@ -373,6 +374,48 @@ class Project:
             if times:
                 out.append((float(start), text, times))
         return tuple(out)
+
+    def doubts(self, span: tuple[float, float] | None = None) -> list[dict]:
+        """The lines a render would show wrong, each with why, so the render can say so first: a
+        line automatic timing did not find, a start another line has too (only one of the two shows),
+        and with highlight=letter, letter times missing, for other text, of another count, or wrong as
+        align.trouble judges them (late, past, bunched) or more than align.EARLY before the line.
+        Only lines on screen within `span` (song seconds), when given."""
+        from .align import EARLY, trouble
+        from .render import is_upright
+
+        unplaced = {note["n"] for note in self.notes if note.get("kind") == "unplaced"}
+        letter = self.style.highlight == "letter" and is_upright(self.style)
+        entries = {int(e.get("n", 0)): e for e in self.letters}
+        # An empty line is a gap: it ends the line before it but has nothing to show.
+        timed = sorted((t, n) for n, (t, _) in enumerate(self.lines, 1) if t is not None)
+        out = []
+        for k, (start, n) in enumerate(timed):
+            end = next((t for t, _ in timed[k + 1 :] if t > start), math.inf)
+            text = self.lines[n - 1][1]
+            if not text or span and (start >= span[1] or end <= span[0]):
+                continue
+            why = []
+            if n in unplaced:
+                why.append("not found by automatic timing")
+            if twin := next((m for t, m in timed[:k] if t == start and self.lines[m - 1][1]), 0):
+                why.append(f"same start as line {twin}")
+            if letter:
+                entry = entries.get(n)
+                times = timing.letter_times(text, list(entry.get("times", []))) if entry else None
+                if entry is None:
+                    why.append("no letter times")
+                elif entry.get("text") != text:
+                    why.append("letter times are for other text")
+                elif times is None:
+                    why.append("letter times do not count the letters")
+                elif times[0] < start - EARLY:
+                    why.append("letters early")
+                elif wrong := trouble(list(times), start, end):
+                    why.append(f"letters {wrong}")
+            if why:
+                out.append({"n": n, "time": start, "text": text, "why": ", ".join(why)})
+        return out
 
     def preview_lines(self) -> tuple[tuple[float, str], ...]:
         """Timed lines for a still. Before any line has a time, the lines are spread 4 s apart so the
