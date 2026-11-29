@@ -15,7 +15,7 @@ from functools import lru_cache
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-from . import fonts, render, timing
+from . import discfx, fonts, media, render, timing
 
 SHAPES = render.UPRIGHT
 SUFFIX = {
@@ -660,11 +660,53 @@ class Painter:
             first, last = self.span
             whole = last - first + self.lead - self.overlap
             self.turns = max(1, round(whole / style.spin)) if style.spin > 0 else 0
+        self.fx = None
+        if self.disc and song.audio and discfx.wanted(style):
+            cx, cy, side = disc_place(self.frame)
+            self.fx = discfx.Effects(
+                style,
+                self.heard(),
+                render.square(song.art, render.stamp(song.art)),
+                (cx, cy, side // 2),
+                (self.frame.w, self.frame.h),
+                self.length(),
+                self.fps,
+                discfx.scale(media.samples(song.audio, discfx.RATE)[:, 0], discfx.RATE)
+                if style.disc_shake > 0
+                else (1.0, 1.0),
+            )
 
     def length(self) -> float:
         """The video's length: the clip, and the lead less the blend."""
         first, last = self.span
         return last - first + self.lead - self.overlap
+
+    def heard(self) -> np.ndarray:
+        """The video's own sound, mono at discfx.RATE, mixed as the render mixes it: the part, and
+        for a loop the song before it coming in under its end, over the blend (loop_graph) or with a
+        loop lead from `blend` seconds before the end to the lead's own end (lead_graph)."""
+        first, last = self.span
+        rate = discfx.RATE
+        ahead = min(self.lead, first)
+        got = media.samples(self.song.audio, rate, 1, first - ahead, last - first + ahead)[:, 0]
+        cut = round(ahead * rate)
+        part, before = got[cut:].copy(), got[:cut]
+        if not len(before):
+            return part
+        n = len(part)
+        if self.lead > self.overlap:
+            start = max(0, n - round(self.overlap * rate))
+            part *= np.clip((n - np.arange(n)) / (LEAD_OUT * rate), 0, 1)
+            fade_in = np.clip(np.arange(len(before)) / (LEAD_IN * rate), 0, 1)
+        else:
+            start = n - len(before)
+            u = np.clip((np.arange(n) - start) / len(before), 0, 1)
+            part *= np.cos(u * np.pi / 2)
+            fade_in = np.sin(np.arange(len(before)) / len(before) * np.pi / 2)
+        mixed = np.zeros(max(n, start + len(before)), np.float32)
+        mixed[:n] = part
+        mixed[start : start + len(before)] += before * fade_in
+        return mixed
 
     def before(self, t: float) -> float:
         """The song time shown after t in the blend at the clip's end: from `lead` seconds before the
@@ -729,14 +771,20 @@ class Painter:
         img = self.base.copy()
         if not self.disc:
             return img
+        now = t if clock is None else clock
+        frame = round((now - self.span[0]) * self.fps)
+        if self.fx is not None:
+            self.fx.behind(img, frame)
         x, y = self.disc_at
         img.alpha_composite(self.shade, (x - 80, y - 80))
-        turn = self.turn(t if clock is None else clock)
+        turn = self.turn(now)
         cd = self.cd.at(turn)
         cd.alpha_composite(self.veil)
         # The wear catches the light over the darkened disc, so it stays visible.
         if self.wear is not None:
             cd.alpha_composite(self.wear.rotate(-turn, self.cd.resample))
+        if self.fx is not None:
+            cd, x, y = self.fx.on(cd, x, y, frame)
         img.alpha_composite(cd, (x, y))
         if self.bars is not None and self.draft:
             for band, at in self.bands:
@@ -794,7 +842,7 @@ class Painter:
             elif t > last - self.overlap:
                 u = round((t - (last - self.overlap)) / self.overlap * self.fps)
                 state = (state, self.lyric_state(self.before(t)), u)
-        if self.disc and self.turns:
+        if self.disc and (self.turns or self.fx is not None):
             return (state, round(t * self.fps))
         return state
 
