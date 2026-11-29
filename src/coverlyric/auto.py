@@ -28,6 +28,7 @@ MODELS = {  # MB in the cache once downloaded
 }
 SMALLER = {"small": "base", "base": "tiny"}  # tried in turn when a model cannot get memory
 NO_MEMORY_EXIT = 3  # the auto job's exit code when no listening model could get memory
+TRANSCRIBE_SEED = 1  # any fixed value: it only has to be the same on every run
 # Peak commit in MB of the job process that loads each model (int8, one BLAS thread) and listens to a
 # song, with the transcriber's own imports; loading converts the weights and briefly needs more.
 PEAK_MB = {"small": 730, "base": 430, "tiny": 320}
@@ -258,7 +259,8 @@ def transcribe(
     """Words heard in the song, each {start, end, word, prob}. VAD stays off: on sung vocals it drops
     most lines. `report` gets (phase, done, total): MB while the model downloads, seconds of the song
     while listening; `heard` gets the words so far after each segment. `clip` listens to that stretch
-    only (seconds)."""
+    only (seconds). The same song gives the same words every run."""
+    import ctranslate2
     from faster_whisper import WhisperModel
 
     done = threading.Event()
@@ -286,6 +288,10 @@ def transcribe(
         )
     finally:
         done.set()
+    # A window that fails whisper's compression or log-prob test (a chorus, wordless vocal) is
+    # decoded again by sampling at a higher temperature. Unseeded, two runs on one song heard 162
+    # and 143 words; temperature 0 alone repeats but loops on wordless vocal and loses choruses.
+    ctranslate2.set_random_seed(TRANSCRIBE_SEED)
     segments, info = model.transcribe(
         audio,
         language=language,
