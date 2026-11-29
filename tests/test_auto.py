@@ -1,3 +1,6 @@
+import sys
+from types import SimpleNamespace
+
 import pytest
 
 from coverlyric import auto
@@ -131,3 +134,29 @@ def test_closing_lines_that_share_the_chorus_words_are_placed_where_sung():
     sung_at = [w["start"] for w in heard if w["word"] in (" 너를", " 다시", " 우리")]
     assert [starts[i] for i in (2, 3, 6, 7, 9, 10, 11, 12, 13)] == sung_at
     assert not [n for n in notes if n["kind"] == "unplaced"]
+
+
+def test_transcribe_seeds_the_sampler_before_it_listens(monkeypatch):
+    order = []
+
+    class Segments:
+        def __iter__(self):
+            order.append("listen")
+            return iter([])
+
+    class Model:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def transcribe(self, audio, **options):
+            order.append("transcribe")
+            return Segments(), SimpleNamespace(duration=1.0)
+
+    def seed(value):
+        order.append(("seed", value))
+
+    monkeypatch.setitem(sys.modules, "faster_whisper", SimpleNamespace(WhisperModel=Model))
+    monkeypatch.setitem(sys.modules, "ctranslate2", SimpleNamespace(set_random_seed=seed))
+    monkeypatch.setattr(auto, "has_model", lambda name: True)
+    assert auto.transcribe("song.flac") == []
+    assert order == [("seed", auto.TRANSCRIBE_SEED), "transcribe", "listen"]
