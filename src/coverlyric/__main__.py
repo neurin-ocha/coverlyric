@@ -13,7 +13,7 @@ import traceback
 from pathlib import Path
 
 from . import __version__, cli, media, render, timing
-from .jobs import beside, failure, place, workers
+from .jobs import beside, doubts, failure, place, workers
 from .project import Project
 
 
@@ -47,6 +47,8 @@ def run_job(path: Path) -> None:
     clip = data.get("clip")
     # A clip is a short look from the page: the preview's lines, small and quick, nothing beside it.
     lines = project.preview_lines() if clip else tuple(timing.ready(project.lines))
+    if not clip:
+        doubts(project, lambda text: print(f"check {text}", flush=True))
     try:
         if clip:
             notice = render.render(

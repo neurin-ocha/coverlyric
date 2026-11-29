@@ -134,3 +134,7 @@ def test_the_mark_lights_with_its_letter():
         return yellow(tall.Painter(((1.0, text),), song, style).image(1.5))
 
     assert lit("냥!! 가") > lit("냥 !! 가") + 50, "the marks after 냥 light with it"
+
+
+def test_one_letter_is_not_bunched():
+    assert align.trouble([10.0], 10.0, 13.0) is None

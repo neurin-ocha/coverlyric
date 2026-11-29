@@ -48,6 +48,25 @@ def failure(e: BaseException) -> str:
     return str(e) or type(e).__name__
 
 
+def doubts(project: Project, say) -> list[dict]:
+    """The lines of the part the video holds that it would show wrong (Project.doubts), each
+    passed to `say` as one line before the render starts. An upright video holds its part and a
+    loop's lead before it, and a loop's end blends into its start."""
+    span, blend = None, 0.0
+    style = project.style
+    if render.is_upright(style):
+        song = project.song()
+        first, last = tall.span(style, song)
+        timed = tuple(sorted((t, text) for t, text in project.lines if t is not None))
+        before = tall.lead(style, song, timed)
+        span = (first - before, last)
+        blend = tall.blend(style) if before else tall.loop_length(style, song)
+    found = project.doubts(span, blend)
+    for row in found:
+        say(f"line {row['n']} at {row['time']:.2f} s ({row['why']}): {row['text']}")
+    return found
+
+
 def place(part: Path, out: Path) -> Path:
     """Move the finished part file to `out`, or to `out (2)` and on when a player holds the old
     video open, which on Windows blocks replacing it."""
