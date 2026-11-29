@@ -115,7 +115,9 @@ fails with exit 1. To pick the part and the look by hand:
 `project set songs/demo shape=square fps=30 lyric_edge=outline clip_from=42 clip_to=72 loop=true
 bars=true "bars_top=Title - Artist"`. `shape` is `tall` (9:16), `square` (1:1) or `portrait` (4:5);
 the video is `<title>_shorts.mp4`, `_1x1.mp4` or `_4x5.mp4`. `upright_look=disc disc_wear=worn
-highlight=letter` gives the turning CD and the lit letter; letter times are `letters` in the project
+highlight=letter` gives the turning CD and the lit letter, and `disc_glow=0.1 disc_rainbow=0.4
+disc_shake=0.5` (0 to 1, off by default) a glow behind it, a rainbow on it and a shake, following the
+part's sound; letter times are `letters` in the project
 file ([command line](cli.en.md)). `project set songs/demo video=clip.mp4` puts the lyrics over that
 video in any shape; the `video_*` keys set its start, end, sound and the text's colours, band and
 place.

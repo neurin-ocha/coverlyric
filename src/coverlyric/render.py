@@ -154,6 +154,11 @@ class Style:
     highlight: str = "line"  # upright: line, or letter to light only the letter being sung
     upright_look: str = "cover"  # upright: cover, or disc for the turning CD behind the lyrics
     disc_wear: str = "none"  # upright disc: none, or worn for peeled paint and faint scratches
+    # Upright disc, 0 (off) to 1, following the part's sound (discfx.py): the cover's colours
+    # glowing behind the CD, a rainbow sheen over its print, and the CD tipping on the beat.
+    disc_glow: float = 0.0
+    disc_rainbow: float = 0.0
+    disc_shake: float = 0.0
     loop_blend: float = 0.5  # upright loop: seconds of the end that blend into the start's lead-in
     # Upright with bands: a big caption of one or two lines ("line one|line two") in a top band
     # taller by tall.HOOK_SHIFT, in place of bars_top; hook_hi lists its words drawn yellow
