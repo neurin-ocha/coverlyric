@@ -141,3 +141,21 @@ def test_the_page_names_the_lines_when_the_video_is_done(tmp_path):
     app.job = {"state": "running", "started": 0.0}
     app.watch(proc, out)
     assert app.job["state"] == "done" and "2번" in app.job["note"]
+
+
+def test_a_loops_edges_are_judged_as_the_video_shows_them(tmp_path):
+    p = Project(tmp_path, title="노래")
+    p.style = replace(tall.shorts(p.style), highlight="letter", loop=True, clip_from=10.0)
+    p.lines = [(9.7, "가나"), (12.0, "다라"), (14.0, "마바"), (15.7, "가나")]
+    p.letters = [
+        {
+            "n": 1,
+            "text": "가나",
+            "times": [10.4, 10.8],
+        },  # 0.7 s after the line, 0.4 s into the part
+        {"n": 2, "text": "다라", "times": [12.0, 14.1]},
+        {"n": 3, "text": "마바", "times": [14.0, 14.5]},
+    ]
+    found = p.doubts((10.0, 16.0), blend=0.4)
+    assert [(row["n"], row["why"]) for row in found] == [(2, "letters past")]
+    assert [row["n"] for row in p.doubts()] == [1, 2, 4]
