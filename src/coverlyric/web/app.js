@@ -1022,6 +1022,8 @@ function fillLook() {
   $("interlude_ink").value = s.interlude_ink;
   $("interlude-ink-row").hidden = !["ridges", "brush"].includes(s.interlude);
   $("outro_title").value = s.outro_title ? String(s.outro_title) : "";
+  $("outro_gap").value = String(s.outro_gap);
+  $("outro-gap-row").hidden = !s.outro_title;
   $("title-image-clear").hidden = !state.has_title_image;
   $("height").value = String(s.height);
   $("fps").value = String(s.fps);
@@ -2271,6 +2273,12 @@ function bind() {
   $("outro_title").addEventListener("change", (e) => {
     state.style.outro_title = Math.max(0, Number(e.target.value) || 0);
     e.target.value = state.style.outro_title ? String(state.style.outro_title) : "";
+    $("outro-gap-row").hidden = !state.style.outro_title;
+    scheduleSync(0);
+  });
+  $("outro_gap").addEventListener("change", (e) => {
+    state.style.outro_gap = Math.min(3, Math.max(0, Number(e.target.value) || 0));
+    e.target.value = String(state.style.outro_gap);
     scheduleSync(0);
   });
   for (const key of ["opening", "opening_hold", "drift", "band_quick"]) {

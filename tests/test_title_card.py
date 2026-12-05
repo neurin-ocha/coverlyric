@@ -62,25 +62,37 @@ def test_the_outro_starts_after_the_last_line_on_the_video_clock(song):
     assert render.outro_start(LINES, replace(song, lead=1.5), style) == 13.5
     assert render.outro_start(LINES, song, render.Style()) is None
     assert render.outro_start(LINES, song, replace(style, outro_title=9.0)) is None
-    assert render.outro_at(11.9, 12.0) == 0.0
-    assert render.outro_at(12.75, 12.0) == 0.5
-    assert render.outro_at(20.0, 12.0) == 1.0
-    assert render.outro_at(20.0, None) == 0.0
+    assert render.outro_at(11.9, 12.0, 0.5) == (0.0, 0.0)
+    assert render.outro_at(12.5, 12.0, 0.5) == (0.5, 0.0)
+    assert render.outro_at(13.25, 12.0, 0.5) == (1.0, 0.0), "an empty panel between"
+    assert render.outro_at(14.25, 12.0, 0.5) == (1.0, 0.5)
+    assert render.outro_at(20.0, 12.0, 0.5) == (1.0, 1.0)
+    assert render.outro_at(13.75, 12.0, 0.0) == (1.0, 0.5)
+    assert render.outro_at(20.0, None, 0.5) == (0.0, 0.0)
 
 
-def test_the_list_gives_way_to_the_title_card_and_it_holds(song):
+def test_the_list_goes_then_the_panel_is_empty_then_the_title_comes_and_holds(song):
     style = render.Style(drift=False, outro_title=12.0)
     outro = render.Painter(LINES, song, style)
     plain = render.Painter(LINES, song, replace(style, outro_title=0.0))
+    # Other lines give the same panel once the list is gone.
+    other = render.Painter(((5.0, "첫 번째 줄이에요"), (8.0, "x"), (10.0, "")), song, style)
     assert np.array_equal(panel(outro, 11.5), panel(plain, 11.5))
-    assert outro.state(12.75)[5] == 0.5
-    assert outro.state(16.0)[5] == 1.0
+    assert outro.state(12.5)[5] == 0.0 and outro.state(12.5)[8] == 0.5
+    gap = panel(outro, 13.25)
+    assert np.abs(gap - panel(plain, 13.25)).max() > 100
+    assert np.array_equal(gap, panel(other, 13.25))
+    assert outro.state(14.25)[5] == 0.5
     end = panel(outro, 16.0)
-    assert np.abs(end - panel(plain, 16.0)).max() > 100
+    assert np.abs(end - gap).max() > 100
     assert np.array_equal(end, panel(outro, 17.5)), "held to the end"
-    # Other lines give the same panel: none of them shows under the card.
-    empty = render.Painter(((5.0, "첫 번째 줄이에요"), (8.0, "x"), (10.0, "")), song, style)
-    assert np.array_equal(end, panel(empty, 16.0))
+    assert np.array_equal(end, panel(other, 16.0))
+
+
+def test_the_gap_before_the_title_is_a_setting(song):
+    style = render.Style(drift=False, outro_title=12.0, outro_gap=0.0)
+    assert render.Painter(LINES, song, style).state(13.75)[5] == 0.5
+    assert render.Style().outro_gap == 0.5
 
 
 def test_the_interlude_look_fills_the_last_empty_line_until_the_title(song):
@@ -88,8 +100,8 @@ def test_the_interlude_look_fills_the_last_empty_line_until_the_title(song):
     p = render.Painter(LINES, song, style)
     *_, last = p.gap_bars.gaps
     assert last.end == 14.0 + 0.5
-    assert p.state(13.0)[-1] is not None
-    assert p.state(14.6)[-1] is None
+    assert p.state(13.0)[7] is not None
+    assert p.state(14.6)[7] is None
     assert render.Painter(LINES, song, replace(style, outro_title=0.0)).gap_bars is None
 
 

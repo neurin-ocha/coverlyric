@@ -391,18 +391,19 @@ class Painter:
     def state(self, t: float) -> tuple:
         cover = render.veil(t, self.intro)
         if cover == 1:
-            return (None, None, None, None, 1.0, 0.0, None)
+            return (None, None, None, None, 1.0, 0.0, None, 0.0)
         turn = round(360 * t / self.style.spin, 2) if self.turning else None
         # The bar's fill moves by a fraction of a pixel on each frame; the times change each second.
         bar = round(share(t, self.song) * 4000), times(t, self.song)
         picture = self.timing.index(t) if self.timing else None
-        title = max(render.opening_at(t, self.steps), render.outro_at(t, self.outro))
+        gone, outro = render.outro_at(t, self.outro, self.style.outro_gap)
+        title = max(render.opening_at(t, self.steps), outro)
         glow = render.light_at(t) if self.style.drift else None
         pos = render.panel_position(t, self.lines, self.style)
-        return turn, pos, bar, picture, cover, title, glow
+        return turn, pos, bar, picture, cover, title, glow, gone
 
     def image(self, t: float, state: tuple | None = None) -> Image.Image:
-        turn, pos, _, picture, cover, title, glow = state or self.state(t)
+        turn, pos, _, picture, cover, title, glow, gone = state or self.state(t)
         if cover == 1:
             return self.card.copy()
         img = self.bg.copy()
@@ -413,10 +414,9 @@ class Painter:
             render.place(img, self.front, *self.front_at)
         bar, at = progress(t, self.song, self.style)
         render.place(img, bar, *at)
-        ending = render.outro_at(t, self.outro)
-        if ending < 1:
+        if gone < 1:
             listed = panel_at(pos, self.lines, self.style)
-            listed = render.faded(listed, 1 - ending) if ending > 0 else listed
+            listed = render.faded(listed, 1 - gone) if gone > 0 else listed
             render.place(img, listed, *self.g.panel[:2])
         if title > 0:
             render.place(img, render.faded(self.opening, title), *self.g.panel[:2])

@@ -227,6 +227,7 @@
         <label class="check" title="첫 줄이 8초 넘게 지나 나오면, 전주 동안 가사 칸 자리에 제목과 가수가 나왔다가 사라집니다"><input type="checkbox" id="opening"> 긴 전주에 제목 보이기</label>
         <label class="check" title="제목이 영상 처음부터 나와 있다가 첫 줄이 올라올 때 사라집니다"><input type="checkbox" id="opening_hold"> 제목을 처음부터 첫 줄까지</label>
         <label class="field" title="노래의 이 시간부터 가사 목록 대신 제목이 끝까지 나옵니다. 마지막 줄 다음이어야 하고, 0이면 쓰지 않습니다">끝 제목 (초)<input type="number" id="outro_title" min="0" step="0.1"></label>
+        <label class="field" id="outro-gap-row" title="가사 목록이 사라진 뒤 제목이 나오기 전까지 가사 칸이 비어 있는 시간">끝 제목 앞 빈 시간 (초)<input type="number" id="outro_gap" min="0" max="3" step="0.1"></label>
         <div class="band-row">
           <label class="file-button small" title="흰 바탕이나 투명한 바탕에 어두운 글씨. 긴 전주와 끝 제목의 제목 자리에 나옵니다">제목 글씨 그림<input type="file" id="title-image-file" accept=".png,.jpg,.jpeg,.webp"></label>
           <button id="title-image-clear" class="quiet small" hidden>빼기</button>

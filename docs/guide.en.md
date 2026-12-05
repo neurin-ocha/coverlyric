@@ -208,9 +208,12 @@ and plays it in place of the still.
     on, the title shows from the first frame and fades out over 0.8 s while the list rises onto the
     first line. The intro may then be shorter than 8 s, as long as the title can show for 2 s before the
     list rises. Off by default.
-  - **끝 제목 (초)** (end title, seconds): from this time in the song the lyric list fades out over 1.5 s
-    and the title and the artist take its place to the end. It must come after the last line's time;
-    empty or 0 leaves it out. Until then the list stays on the last line (or empty line).
+  - **끝 제목 (초)** (end title, seconds): from this time in the song the lyric list fades out over 1 s,
+    the panel stays empty for a moment, and the title and the artist fade in over 1.5 s in its place and
+    stay to the end. It must come after the last line's time; empty or 0 leaves it out. Until then the
+    list stays on the last line (or empty line).
+  - **끝 제목 앞 빈 시간 (초)** (pause before the end title, seconds): how long the panel stays empty
+    between the list gone and the title coming. 0.5 s by default.
   - **제목 글씨 그림** (title lettering): a picture of the title lettered by hand (dark lettering on
     white or on clear; png, jpg, webp) takes the place of the typed title in a long intro and in the end
     title, in the title's light grey, with the artist under it. **빼기** goes back to the typed title.

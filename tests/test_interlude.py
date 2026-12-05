@@ -73,16 +73,16 @@ def test_levels_rise_fast_and_fall_slowly():
 def test_bars_only_in_the_gap(song):
     p = render.Painter(LINES, song, ON)
     (gap,) = p.gap_bars.gaps
-    assert p.state(gap.start - 0.05)[-1] is None
-    assert p.state((gap.start + gap.end) / 2)[-1] is not None
-    assert p.state(gap.end)[-1] is None
-    assert p.state(5.0)[-1] is None
+    assert p.state(gap.start - 0.05)[7] is None
+    assert p.state((gap.start + gap.end) / 2)[7] is not None
+    assert p.state(gap.end)[7] is None
+    assert p.state(5.0)[7] is None
 
 
 def test_nothing_drawn_when_off(song):
     assert render.Painter(LINES, song, OFF).gap_bars is None
     mid = 11.0
-    assert render.Painter(LINES, song, OFF).state(mid)[-1] is None
+    assert render.Painter(LINES, song, OFF).state(mid)[7] is None
 
 
 def test_bars_change_only_the_band_in_the_panel(song):

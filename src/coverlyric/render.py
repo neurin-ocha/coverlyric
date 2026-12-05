@@ -79,7 +79,9 @@ OPENING_LEAST = 8.0  # seconds before the first line an intro needs for the titl
 # Style.opening_hold: the title shows from the start and fades over HOLD_FADE seconds as the list rises
 # for the first line, which must leave it HOLD_LEAST seconds on screen.
 HOLD_FADE, HOLD_LEAST = 0.8, 2.0
-OUTRO_FADE = 1.5  # seconds the list takes to give way to the title card at Style.outro_title
+# At Style.outro_title the list fades out over LIST_FADE seconds, the panel stays empty for
+# Style.outro_gap, then the title card fades in over OUTRO_FADE: overlapping, the two read as clutter.
+LIST_FADE, OUTRO_FADE = 1.0, 1.5
 # The light that drifts over the frame: its peak in levels of 255, its size, and how slowly it goes
 # round (seconds across and down; unequal, so the path does not repeat within a song).
 LIGHT_PEAK, LIGHT_SIGMA, LIGHT_PERIODS = 16, 380, (53.0, 71.0)
@@ -138,6 +140,7 @@ class Style:
     opening_hold: bool = False  # the title shows from the start until the list rises onto line one
     # Seconds into the song when the lyric list gives way to the title card, held to the end; 0: never.
     outro_title: float = 0.0
+    outro_gap: float = 0.5  # seconds of empty panel between the list gone and the title coming
     drift: bool = True  # a soft light drifts slowly over the frame
     # 16:9 case and disc: while nobody sings (an empty line), a look moving with the music in the
     # band's place (interlude.py): "bars", "ridges" or "brush"; "none" leaves the panel empty.
@@ -808,11 +811,13 @@ def outro_start(lines: tuple[tuple[float, str], ...], song: Song, style: Style) 
     return at if at > lines[-1][0] else None
 
 
-def outro_at(t: float, start: float | None) -> float:
-    """How much of the title card shows at t after the outro starts; the list shows the rest."""
+def outro_at(t: float, start: float | None, gap: float) -> tuple[float, float]:
+    """How far the list has faded out and how far the title card has come in at t."""
     if start is None:
-        return 0.0
-    return round(min(1.0, max(0.0, (t - start) / OUTRO_FADE)), 2)
+        return 0.0, 0.0
+    gone = min(1.0, max(0.0, (t - start) / LIST_FADE))
+    title = min(1.0, max(0.0, (t - start - LIST_FADE - gap) / OUTRO_FADE))
+    return round(gone, 2), round(title, 2)
 
 
 @lru_cache(maxsize=2)
@@ -1424,6 +1429,7 @@ class Painter:
                 0.0,
                 None,
                 None,
+                0.0,
             )  # the card hides the frame: every such frame is the same
         disc = None
         if self.disc is not None:
@@ -1434,9 +1440,8 @@ class Painter:
         # The bar's fill grows by a fraction of a pixel each frame, so with it no two frames match.
         bar = t if self.style.bar else None
         picture = self.timing.index(t) if self.timing else None
-        # Past the outro's start the opening is long over, so the title is the outro's share alone and
-        # equal states still mean an equally faded list.
-        title = max(opening_at(t, self.steps), outro_at(t, self.outro))
+        gone, outro = outro_at(t, self.outro, self.style.outro_gap)
+        title = max(opening_at(t, self.steps), outro)
         glow = light_at(t) if self.style.drift else None
         bars = self.gap_bars.state(t) if self.gap_bars else None
         return (
@@ -1448,11 +1453,12 @@ class Painter:
             title,
             glow,
             bars,
+            gone,
         )
 
     def image(self, t: float, state: tuple | None = None) -> Image.Image:
         """The frame at t, RGBA."""
-        disc, pos, bar, picture, cover, title, glow, bars = state or self.state(t)
+        disc, pos, bar, picture, cover, title, glow, bars, gone = state or self.state(t)
         if cover == 1:
             return self.card.copy()
         g = self.g
@@ -1472,10 +1478,9 @@ class Painter:
             self.draw_cd(img, *disc, (0, 0))
         elif self.over:
             place(img, *self.over)
-        ending = outro_at(t, self.outro)
-        if ending < 1:
+        if gone < 1:
             listed = panel_at(pos, self.lines, self.style)
-            place(img, faded(listed, 1 - ending) if ending > 0 else listed, *g.panel[:2])
+            place(img, faded(listed, 1 - gone) if gone > 0 else listed, *g.panel[:2])
         if bars is not None:
             size = (g.panel[2] - g.panel[0], g.panel[3] - g.panel[1])
             look = interlude.draw(
