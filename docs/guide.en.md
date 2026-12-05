@@ -177,12 +177,24 @@ and plays it in place of the still.
     the eye to the album and the lyrics.
   - **빛이 천천히 움직이기** (drifting light): a soft light crosses the frame slowly, about once a
     minute. On by default.
-  - **간주에 막대** (bars in the interlude): on an empty line of the lyrics, where nobody sings, 28
-    rounded bars move with the music in the band's place. The middle bars follow the low notes and the
-    ends the high ones; the row is mirrored up and down and left and right and lower towards its ends.
-    The bars come in once the list rests on the empty line and are gone 0.3 s before the next line's
-    first letter, or when the list starts to move if that is earlier. A gap too short for that, and the
-    empty line at the end of the song, get none. Wide case and disc only; off by default.
+  - **간주** (interlude; none, 막대 bars, 산 ridges, 붓 brush): on an empty line of the lyrics, where
+    nobody sings, a picture moves with the music in the band's place. It comes in once the list rests on
+    the empty line and is gone 0.3 s before the next line's first letter, or when the list starts to move
+    if that is earlier. A gap too short for that gets none, and the empty line at the end of the song
+    gets one only up to the **끝 제목** (end title) time when that is set. Wide case and disc only; none
+    by default.
+    - **막대** (bars): 28 rounded bars. The middle bars follow the low notes and the ends the high ones;
+      the row is mirrored up and down and left and right and lower towards its ends.
+    - **산** (ridges): three layers of ink-wash ridges. As with the bars, the height at each point follows
+      the sound there (low notes in the middle, high notes at the sides); the ridges further back move
+      slower and smoother. They do not drift sideways.
+    - **붓** (brush): a brush stroke in each bar's place, pressed at the top, tapering down to a dry,
+      split tail, its ink bleeding more as the sound gets louder.
+  - **간주 색** (interlude ink; band colour, 먹 black): ridges and brush in the band colour or in black
+    ink. Black ink has a faint light rim so it shows on a dark panel.
+  - **빈 줄에서 띠 빨리 지우기** (quick band at empty lines): moving from a sung line onto an empty line,
+    the band is gone by half the move; coming back, it appears only after half the move, so it never
+    sits on the empty line's row. Off by default.
   - Background tone: **그대로** (as is), **따뜻하게** (warm), **차갑게** (cool), **흑백** (black and
     white) or **표지 색** (the cover's most telling colour).
 - **시작과 끝** (start and end)
@@ -192,9 +204,16 @@ and plays it in place of the still.
     title and the artist fade in large where the lyric panel is, around the middle of the intro, and
     fade out before the lyrics come in. When they come and go stretches with the length of the intro.
     On by default.
+  - **제목을 처음부터 첫 줄까지** (hold the title until the first line): with the title in a long intro
+    on, the title shows from the first frame and fades out over 0.8 s while the list rises onto the
+    first line. The intro may then be shorter than 8 s, as long as the title can show for 2 s before the
+    list rises. Off by default.
+  - **끝 제목 (초)** (end title, seconds): from this time in the song the lyric list fades out over 1.5 s
+    and the title and the artist take its place to the end. It must come after the last line's time;
+    empty or 0 leaves it out. Until then the list stays on the last line (or empty line).
   - **제목 글씨 그림** (title lettering): a picture of the title lettered by hand (dark lettering on
-    white or on clear; png, jpg, webp) takes the place of the typed title in a long intro, in the
-    title's light grey, with the artist under it. **빼기** goes back to the typed title.
+    white or on clear; png, jpg, webp) takes the place of the typed title in a long intro and in the end
+    title, in the title's light grey, with the artist under it. **빼기** goes back to the typed title.
   - **시작 제목 화면** (opening title card; none, 2-5 s): the title and the artist fill the middle of
     the frame at the start, then fade into the usual frame over 0.8 s; the first lyric ends it sooner.
     It uses the lyric colour and edge.
