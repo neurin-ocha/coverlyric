@@ -76,6 +76,12 @@ INTRO_FADE = 0.8  # seconds the opening title card takes to fade into the song's
 OPENING = ((5.0, 6.5), (9.5, 10.5))
 OPENING_FOR = 16.0
 OPENING_LEAST = 8.0  # seconds before the first line an intro needs for the title
+# Style.opening_hold: the title shows from the start and fades over HOLD_FADE seconds as the list rises
+# for the first line, which must leave it HOLD_LEAST seconds on screen.
+HOLD_FADE, HOLD_LEAST = 0.8, 2.0
+# At Style.outro_title the list fades out over LIST_FADE seconds, the panel stays empty for
+# Style.outro_gap, then the title card fades in over OUTRO_FADE: overlapping, the two read as clutter.
+LIST_FADE, OUTRO_FADE = 1.0, 1.5
 # The light that drifts over the frame: its peak in levels of 255, its size, and how slowly it goes
 # round (seconds across and down; unequal, so the path does not repeat within a song).
 LIGHT_PEAK, LIGHT_SIGMA, LIGHT_PERIODS = 16, 380, (53.0, 71.0)
@@ -131,10 +137,16 @@ class Style:
     reflection: bool = False  # the case mirrored on the floor under it (case layout)
     intro: float = 0.0  # seconds of a full-frame title card at the start, ended by the first line
     opening: bool = True  # in a long intro the title and the artist show in the lyric panel
+    opening_hold: bool = False  # the title shows from the start until the list rises onto line one
+    # Seconds into the song when the lyric list gives way to the title card, held to the end; 0: never.
+    outro_title: float = 0.0
+    outro_gap: float = 0.5  # seconds of empty panel between the list gone and the title coming
     drift: bool = True  # a soft light drifts slowly over the frame
-    # 16:9 case and disc: while nobody sings (an empty line), "bars" moving with the music in the
-    # band's place (interlude.py); "none" leaves the panel empty.
+    # 16:9 case and disc: while nobody sings (an empty line), a look moving with the music in the
+    # band's place (interlude.py): "bars", "ridges" or "brush"; "none" leaves the panel empty.
     interlude: str = "none"
+    interlude_ink: str = "band"  # ridges and brush: band (the band colour) or black
+    band_quick: bool = False  # 16:9 case and disc: no band once half way onto an empty line
     lead: float = 0.0  # seconds of silence before the song starts
     tail: float = 0.0  # seconds of silence after the song ends
     shape: str = "wide"  # wide (16:9) or one of UPRIGHT: tall (9:16), square (1:1), portrait (4:5)
@@ -767,10 +779,15 @@ def opening_steps(
     lines: tuple[tuple[float, str], ...], style: Style
 ) -> tuple[tuple[float, float], ...] | None:
     """When the title comes in and goes in a long intro, or None: no opening, the full-frame card of
-    style.intro instead, or an intro shorter than OPENING_LEAST."""
+    style.intro instead, or an intro shorter than OPENING_LEAST (with style.opening_hold, a rise for
+    the first line sooner than HOLD_LEAST)."""
     if not (style.opening and style.intro <= 0 and lines and lines[0][1]):
         return None
     first = lines[0][0]
+    if style.opening_hold:
+        start, length = moves(tuple(s for s, _ in lines))[0]
+        rise = start + length - min(ENTER, start + length)
+        return ((-1.0, 0.0), (rise, rise + HOLD_FADE)) if rise >= HOLD_LEAST else None
     if first < OPENING_LEAST:
         return None
     k = first / OPENING_FOR
@@ -783,6 +800,24 @@ def opening_at(t: float, steps: tuple[tuple[float, float], ...] | None) -> float
         return 0.0
     (a, b), (c, d) = steps
     return round(ease((t - a) / (b - a)) * (1 - ease((t - c) / (d - c))), 2)
+
+
+def outro_start(lines: tuple[tuple[float, str], ...], song: Song, style: Style) -> float | None:
+    """When the title card comes back on the video's clock (style.outro_title), or None: not set, or
+    not after the last line's start."""
+    if style.outro_title <= 0 or not lines:
+        return None
+    at = style.outro_title + song.lead
+    return at if at > lines[-1][0] else None
+
+
+def outro_at(t: float, start: float | None, gap: float) -> tuple[float, float]:
+    """How far the list has faded out and how far the title card has come in at t."""
+    if start is None:
+        return 0.0, 0.0
+    gone = min(1.0, max(0.0, (t - start) / LIST_FADE))
+    title = min(1.0, max(0.0, (t - start - LIST_FADE - gap) / OUTRO_FADE))
+    return round(gone, 2), round(title, 2)
 
 
 @lru_cache(maxsize=2)
@@ -1157,6 +1192,10 @@ def panel_at(pos: float, lines: tuple[tuple[float, str], ...], style: Style) -> 
 
     lo = math.floor(pos)
     band = filled(lo) + (filled(lo + 1) - filled(lo)) * (pos - lo)
+    if style.band_quick and 0 <= lo < len(lines) - 1 and filled(lo) != filled(lo + 1):
+        # Gone by the middle of the move, so the band never sits on the empty line's row.
+        u = pos - lo
+        band = filled(lo) * max(0.0, 1 - 2 * u) + filled(lo + 1) * max(0.0, 2 * u - 1)
     if band > 0:
         pad = 14 * k_scale
         d.rounded_rectangle(
@@ -1367,8 +1406,9 @@ class Painter:
         self.intro = intro_end(lines, style)
         self.card = intro_card(song, style, stamped) if self.intro > 0 else None
         self.steps = opening_steps(lines, style)
+        self.outro = outro_start(lines, song, style)
         self.gap_bars = bars_of(lines, song, style)
-        self.opening = opening_panel(song, style) if self.steps else None
+        self.opening = opening_panel(song, style) if self.steps or self.outro else None
         if shared and self.disc is not None and not tucked and (turning := turn_set(style)):
             self.turns = Turns(shared, *turning)
             # Outside the CD's box a turning frame is the background and the case, always.
@@ -1389,6 +1429,7 @@ class Painter:
                 0.0,
                 None,
                 None,
+                0.0,
             )  # the card hides the frame: every such frame is the same
         disc = None
         if self.disc is not None:
@@ -1399,7 +1440,8 @@ class Painter:
         # The bar's fill grows by a fraction of a pixel each frame, so with it no two frames match.
         bar = t if self.style.bar else None
         picture = self.timing.index(t) if self.timing else None
-        title = opening_at(t, self.steps)
+        gone, outro = outro_at(t, self.outro, self.style.outro_gap)
+        title = max(opening_at(t, self.steps), outro)
         glow = light_at(t) if self.style.drift else None
         bars = self.gap_bars.state(t) if self.gap_bars else None
         return (
@@ -1411,11 +1453,12 @@ class Painter:
             title,
             glow,
             bars,
+            gone,
         )
 
     def image(self, t: float, state: tuple | None = None) -> Image.Image:
         """The frame at t, RGBA."""
-        disc, pos, bar, picture, cover, title, glow, bars = state or self.state(t)
+        disc, pos, bar, picture, cover, title, glow, bars, gone = state or self.state(t)
         if cover == 1:
             return self.card.copy()
         g = self.g
@@ -1435,15 +1478,22 @@ class Painter:
             self.draw_cd(img, *disc, (0, 0))
         elif self.over:
             place(img, *self.over)
-        place(img, panel_at(pos, self.lines, self.style), *g.panel[:2])
+        if gone < 1:
+            listed = panel_at(pos, self.lines, self.style)
+            place(img, faded(listed, 1 - gone) if gone > 0 else listed, *g.panel[:2])
         if bars is not None:
             size = (g.panel[2] - g.panel[0], g.panel[3] - g.panel[1])
-            rgb = band_rgb(self.style)
-            place(
-                img,
-                interlude.draw(size, bars, g.row, self.style.panel_scale, rgb, SS),
-                *g.panel[:2],
+            look = interlude.draw(
+                size,
+                bars,
+                g.row,
+                self.style.panel_scale,
+                band_rgb(self.style),
+                SS,
+                self.style.interlude,
+                self.style.interlude_ink,
             )
+            place(img, look, *g.panel[:2])
         if title > 0:
             place(img, faded(self.opening, title), *g.panel[:2])
         if bar is not None:
@@ -1500,15 +1550,18 @@ class Painter:
 def bars_of(
     lines: tuple[tuple[float, str], ...], song: Song, style: Style
 ) -> interlude.Bars | None:
-    """The interlude bars of this song, or None when the style has none or no gap is long enough.
-    Lines are on the video's clock (padded); the letter times and the audio file on the song's."""
-    if style.interlude != "bars" or not song.audio or not lines:
+    """The interlude look of this song, or None when the style has none or no gap is long enough.
+    Lines are on the video's clock (padded); the letter times and the audio file on the song's. With
+    an outro title, the empty entry at the end is a gap until the title card comes."""
+    if style.interlude not in interlude.LOOKS or not song.audio or not lines:
         return None
     lead = song.lead
     firsts = {round(s + lead, 3): times[0] + lead for s, _, times in song.letters if times}
     letters = {k: firsts[key] for k, (s, _) in enumerate(lines) if (key := round(s, 3)) in firsts}
-    found = interlude.gaps(lines, moves(tuple(s for s, _ in lines)), letters)
-    return interlude.Bars(found, song.audio, lead, rate(style)) if found else None
+    outro = outro_start(lines, song, style)
+    end = outro + interlude.EASE_OUT if outro is not None else None
+    found = interlude.gaps(lines, moves(tuple(s for s, _ in lines)), letters, end)
+    return interlude.Bars(found, song.audio, lead, rate(style), style.interlude) if found else None
 
 
 _painters: dict = {}

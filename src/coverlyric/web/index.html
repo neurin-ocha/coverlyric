@@ -196,7 +196,23 @@
           <label>가장자리 어둡게<input type="range" id="vignette" min="0" max="1" step="0.05"></label>
         </div>
         <label class="check" title="부드러운 빛이 화면 위를 천천히 지나갑니다"><input type="checkbox" id="drift"> 빛이 천천히 움직이기</label>
-        <label class="check" title="가사가 없는 간주에 음악을 따라 움직이는 막대를 띠 자리에 그립니다(가로 영상의 케이스와 원판)"><input type="checkbox" id="interlude"> 간주에 막대</label>
+        <div class="band-row">
+          <label class="field" title="가사가 없는 간주에 음악을 따라 움직이는 그림을 띠 자리에 그립니다(가로 영상의 케이스와 원판)">간주
+            <select id="interlude">
+              <option value="none">없음</option>
+              <option value="bars">막대</option>
+              <option value="ridges">산</option>
+              <option value="brush">붓</option>
+            </select>
+          </label>
+          <label class="field" id="interlude-ink-row" title="산과 붓을 띠 색으로 그리거나 먹으로 그립니다">간주 색
+            <select id="interlude_ink">
+              <option value="band">띠 색</option>
+              <option value="black">먹</option>
+            </select>
+          </label>
+        </div>
+        <label class="check" title="부르던 줄에서 빈 줄로 넘어갈 때(빈 줄에서 다음 줄로 올 때도) 띠가 움직임의 절반 안에 사라지고 나타납니다"><input type="checkbox" id="band_quick"> 빈 줄에서 띠 빨리 지우기</label>
         <div class="seg tones">
           <label><input type="radio" name="tone" value="none" checked> 그대로</label>
           <label><input type="radio" name="tone" value="warm"> 따뜻하게</label>
@@ -209,8 +225,11 @@
         <summary>시작과 끝<small id="sum-ends"></small></summary>
         <label class="check"><input type="checkbox" id="fade"> 시작·끝 페이드</label>
         <label class="check" title="첫 줄이 8초 넘게 지나 나오면, 전주 동안 가사 칸 자리에 제목과 가수가 나왔다가 사라집니다"><input type="checkbox" id="opening"> 긴 전주에 제목 보이기</label>
+        <label class="check" title="제목이 영상 처음부터 나와 있다가 첫 줄이 올라올 때 사라집니다"><input type="checkbox" id="opening_hold"> 제목을 처음부터 첫 줄까지</label>
+        <label class="field" title="노래의 이 시간부터 가사 목록 대신 제목이 끝까지 나옵니다. 마지막 줄 다음이어야 하고, 0이면 쓰지 않습니다">끝 제목 (초)<input type="number" id="outro_title" min="0" step="0.1"></label>
+        <label class="field" id="outro-gap-row" title="가사 목록이 사라진 뒤 제목이 나오기 전까지 가사 칸이 비어 있는 시간">끝 제목 앞 빈 시간 (초)<input type="number" id="outro_gap" min="0" max="3" step="0.1"></label>
         <div class="band-row">
-          <label class="file-button small" title="흰 바탕이나 투명한 바탕에 어두운 글씨. 긴 전주의 제목 자리에 나옵니다">제목 글씨 그림<input type="file" id="title-image-file" accept=".png,.jpg,.jpeg,.webp"></label>
+          <label class="file-button small" title="흰 바탕이나 투명한 바탕에 어두운 글씨. 긴 전주와 끝 제목의 제목 자리에 나옵니다">제목 글씨 그림<input type="file" id="title-image-file" accept=".png,.jpg,.jpeg,.webp"></label>
           <button id="title-image-clear" class="quiet small" hidden>빼기</button>
         </div>
         <label class="field">시작 제목 화면

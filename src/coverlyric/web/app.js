@@ -408,7 +408,7 @@ function sumDeco() {
   $("sum-album").textContent = { case: "CD 케이스", disc: "둥근 표지", player: "플레이어" }[s.layout] || "";
   $("sum-text").textContent = font ? font.textContent : "";
   $("sum-colour").textContent = tone ? tone.parentElement.textContent.trim() : "";
-  $("sum-ends").textContent = [s.fade ? "페이드" : "", s.intro ? `제목 ${s.intro}초` : ""].filter(Boolean).join(" · ") || "없음";
+  $("sum-ends").textContent = [s.fade ? "페이드" : "", s.intro ? `제목 ${s.intro}초` : "", s.outro_title ? "끝 제목" : ""].filter(Boolean).join(" · ") || "없음";
   $("sum-anim").textContent = state.anim && state.anim.length ? `${state.anim.length}장` : "없음";
   $("sum-video").textContent = state.has_video ? "있음" : "없음";
   $("sum-place").textContent = moved ? "바꿈" : "처음대로";
@@ -1017,8 +1017,13 @@ function fillLook() {
   $("intro").value = String(s.intro);
   $("bar").checked = s.bar;
   $("fade").checked = s.fade;
-  for (const key of ["opening", "drift"]) $(key).checked = s[key];
-  $("interlude").checked = s.interlude === "bars";
+  for (const key of ["opening", "opening_hold", "drift", "band_quick"]) $(key).checked = s[key];
+  $("interlude").value = s.interlude;
+  $("interlude_ink").value = s.interlude_ink;
+  $("interlude-ink-row").hidden = !["ridges", "brush"].includes(s.interlude);
+  $("outro_title").value = s.outro_title ? String(s.outro_title) : "";
+  $("outro_gap").value = String(s.outro_gap);
+  $("outro-gap-row").hidden = !s.outro_title;
   $("title-image-clear").hidden = !state.has_title_image;
   $("height").value = String(s.height);
   $("fps").value = String(s.fps);
@@ -2259,8 +2264,24 @@ function bind() {
   $("intro").addEventListener("change", (e) => { state.style.intro = Number(e.target.value); scheduleSync(0); });
   $("bar").addEventListener("change", (e) => { state.style.bar = e.target.checked; scheduleSync(0); });
   $("fade").addEventListener("change", (e) => { state.style.fade = e.target.checked; scheduleSync(0); });
-  $("interlude").addEventListener("change", (e) => { state.style.interlude = e.target.checked ? "bars" : "none"; scheduleSync(0); });
-  for (const key of ["opening", "drift"]) {
+  $("interlude").addEventListener("change", (e) => {
+    state.style.interlude = e.target.value;
+    $("interlude-ink-row").hidden = !["ridges", "brush"].includes(e.target.value);
+    scheduleSync(0);
+  });
+  $("interlude_ink").addEventListener("change", (e) => { state.style.interlude_ink = e.target.value; scheduleSync(0); });
+  $("outro_title").addEventListener("change", (e) => {
+    state.style.outro_title = Math.max(0, Number(e.target.value) || 0);
+    e.target.value = state.style.outro_title ? String(state.style.outro_title) : "";
+    $("outro-gap-row").hidden = !state.style.outro_title;
+    scheduleSync(0);
+  });
+  $("outro_gap").addEventListener("change", (e) => {
+    state.style.outro_gap = Math.min(3, Math.max(0, Number(e.target.value) || 0));
+    e.target.value = String(state.style.outro_gap);
+    scheduleSync(0);
+  });
+  for (const key of ["opening", "opening_hold", "drift", "band_quick"]) {
     $(key).addEventListener("change", (e) => {
       state.style[key] = e.target.checked;
       scheduleSync(0);
