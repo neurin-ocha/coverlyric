@@ -1,6 +1,6 @@
 [project]
 name = "coverlyric"
-version = "0.2.0"
+version = "0.3.0"
 description = "Make a lyric video from a song, a square cover and the lyrics, in a local browser page"
 readme = "README.md"
 license = "MIT"
