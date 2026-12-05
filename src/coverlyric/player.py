@@ -384,7 +384,8 @@ class Painter:
         self.intro = render.intro_end(lines, style)
         self.card = render.intro_card(song, style, stamped) if self.intro > 0 else None
         self.steps = render.opening_steps(lines, style)
-        self.opening = render.opening_panel(song, style) if self.steps else None
+        self.outro = render.outro_start(lines, song, style)
+        self.opening = render.opening_panel(song, style) if self.steps or self.outro else None
         self.last: tuple = (None, b"")
 
     def state(self, t: float) -> tuple:
@@ -395,7 +396,7 @@ class Painter:
         # The bar's fill moves by a fraction of a pixel on each frame; the times change each second.
         bar = round(share(t, self.song) * 4000), times(t, self.song)
         picture = self.timing.index(t) if self.timing else None
-        title = render.opening_at(t, self.steps)
+        title = max(render.opening_at(t, self.steps), render.outro_at(t, self.outro))
         glow = render.light_at(t) if self.style.drift else None
         pos = render.panel_position(t, self.lines, self.style)
         return turn, pos, bar, picture, cover, title, glow
@@ -412,7 +413,11 @@ class Painter:
             render.place(img, self.front, *self.front_at)
         bar, at = progress(t, self.song, self.style)
         render.place(img, bar, *at)
-        render.place(img, panel_at(pos, self.lines, self.style), *self.g.panel[:2])
+        ending = render.outro_at(t, self.outro)
+        if ending < 1:
+            listed = panel_at(pos, self.lines, self.style)
+            listed = render.faded(listed, 1 - ending) if ending > 0 else listed
+            render.place(img, listed, *self.g.panel[:2])
         if title > 0:
             render.place(img, render.faded(self.opening, title), *self.g.panel[:2])
         if picture is not None and self.style.anim_above:
