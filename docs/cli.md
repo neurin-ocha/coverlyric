@@ -26,6 +26,12 @@ uv run coverlyric still demo-song --at 7
 
 테스트는 `uv run pytest` 입니다.
 
+그리는 코드를 고칠 때 쓰는 도구가 둘 있습니다. `uv run python tools/frames.py compare [REF]` 는 모든
+모양과 효과의 정해진 프레임들을 REF(기본 `origin/main`)와 작업 폴더로 각각 그려, 다른 프레임마다 다른
+픽셀 수를 보여 줍니다. 그림이 바뀌면 안 되는 수정이면 목록이 비어 있습니다. `uv run python
+tools/bench.py [PROJECT] [--look NAME]` 은 프레임 하나에 걸리는 밀리초와 시간을 가장 많이 쓰는 함수를
+보여 줍니다.
+
 ## 페이지
 
 ```sh
