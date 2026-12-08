@@ -185,6 +185,9 @@ class Style:
     title_image_px: int = 0
     artist_font: str = ""  # upright disc: the artist line's font; empty is the style's font
     scrim: float = 0.0  # upright: 0 to 1, a soft dark field under the line sung and the next one
+    # Upright: how the line sung before leaves as the next one comes: "move" rises and fades with it;
+    # "clean" scrolls up faster, is gone within 0.4 of the move and keeps its letters lit till then.
+    line_change: str = "move"
     loop_blend: float = 0.5  # upright loop: seconds of the end that blend into the start's lead-in
     # Upright with bands: a big caption of one or two lines ("line one|line two") in a top band
     # taller by tall.HOOK_SHIFT, in place of bars_top; hook_hi lists its words drawn yellow

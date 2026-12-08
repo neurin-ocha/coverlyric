@@ -81,7 +81,7 @@ def test_only_the_letter_being_sung_is_lit_when_a_line_repeats_a_letter():
     assert lit == [False, True, False]
     sizes = [s for s, _ in p.lyric_state(10.6)[2]]
     assert sizes[1] == tall.LETTER_POP and sizes[2] == 1.0
-    assert p.lines[0][0] == 9.0
+    assert p.lines[0][0] == pytest.approx(10.0 - tall.CHANGE)
 
 
 def test_a_punctuation_mark_does_not_end_its_letter():
@@ -135,10 +135,10 @@ def test_the_page_preview_lights_english_by_word_too():
     assert p.times[0] == (2.0,) * 3 + (3.0,) * 5
 
 
-def test_a_line_comes_in_no_later_than_its_first_letter():
+def test_a_line_is_in_place_when_its_first_letter_is_sung():
     _, song, style = demo(highlight="letter", clip_from=0.0, clip_to=6.0)
     p = tall.Painter(((2.0, "가나"),), replace(song, letters=((2.0, "가나", (1.6, 2.2)),)), style)
-    assert p.lines == ((1.6, "가나"),)
+    assert p.lines == ((pytest.approx(1.6 - tall.CHANGE), "가나"),)
 
 
 def test_the_letter_look_lights_the_sung_letter_and_the_line_look_does_not():
