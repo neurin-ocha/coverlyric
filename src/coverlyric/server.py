@@ -362,7 +362,9 @@ class App:
             p.clean_tags = bool(data["clean_tags"])
         if "style" in data:
             style = Style.from_dict(data["style"])
-            if not fonts.allowed(style.font, self.work):
+            if not all(
+                fonts.allowed(face, self.work) for face in (style.font, style.artist_font) if face
+            ):
                 raise ValueError(
                     "이 글꼴은 쓸 수 없습니다. 목록의 글꼴을 고르거나 글꼴 파일을 넣습니다."
                 )

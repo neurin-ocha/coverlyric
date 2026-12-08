@@ -47,6 +47,7 @@ START_RAMP = 0.01  # a looping Short's fade in: enough that the first play does 
 # growing over POP_IN seconds and going back as the next letter starts. The line is drawn at
 # LETTER_PX with a shadow and no band; an outline and a band were too heavy around the lit letter.
 HIGHLIGHT = "#ffd23f"
+TITLE_INK = (242, 240, 236)  # a lettered title over the upright disc backdrop
 LETTER_PX = 106
 LETTER_POP, POP_IN = 1.3, 0.1
 # upright_look=disc: the 16:9 video's CD behind the line being sung, darkened by DISC_DIM so white
@@ -218,9 +219,25 @@ def _backdrop(
 
 
 def backdrop(song: render.Song, style: render.Style) -> Image.Image:
-    """The cover filling the upright frame, blurred, toned and darkened, with nothing on it."""
+    """The cover filling the upright frame, blurred, toned and darkened, and darker still towards
+    its corners by upright_vignette, with nothing on it."""
     w, h = SHAPES.get(style.shape, SHAPES["tall"])
-    return _backdrop(song.art, render.stamp(song.art), style.blur, style.dim, style.tone, w, h)
+    img = _backdrop(song.art, render.stamp(song.art), style.blur, style.dim, style.tone, w, h)
+    if style.upright_vignette <= 0:
+        return img
+    return Image.fromarray(
+        np.rint(np.asarray(img) * _corners(w, h, style.upright_vignette)).astype(np.uint8), "RGBA"
+    )
+
+
+@lru_cache(maxsize=2)
+def _corners(w: int, h: int, strength: float) -> np.ndarray:
+    """What each pixel's colour is multiplied by: 1 within 0.3 of the half diagonal from the
+    middle, falling to 1 - strength at the corners; the alpha stays."""
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    r = np.hypot((xx - w / 2) / (w / 2), (yy - h / 2) / (h / 2)) / math.sqrt(2)
+    keep = 1 - min(1.0, strength) * np.clip((r - 0.3) / 0.7, 0, 1) ** 1.5
+    return np.dstack([keep, keep, keep, np.ones_like(keep)])
 
 
 def rows_of(text: str, f, room: float) -> list[str]:
@@ -663,17 +680,21 @@ class Painter:
         self.fx = None
         if self.disc and song.audio and discfx.wanted(style):
             cx, cy, side = disc_place(self.frame)
+            heard = self.heard()
+            by = (1.0, 1.0)
+            if style.disc_shake > 0 and style.shake_scale == "part":
+                by = discfx.own_scale(heard, discfx.RATE)
+            elif style.disc_shake > 0:
+                by = discfx.scale(media.samples(song.audio, discfx.RATE)[:, 0], discfx.RATE)
             self.fx = discfx.Effects(
                 style,
-                self.heard(),
+                heard,
                 render.square(song.art, render.stamp(song.art)),
                 (cx, cy, side // 2),
                 (self.frame.w, self.frame.h),
                 self.length(),
                 self.fps,
-                discfx.scale(media.samples(song.audio, discfx.RATE)[:, 0], discfx.RATE)
-                if style.disc_shake > 0
-                else (1.0, 1.0),
+                by,
             )
 
     def length(self) -> float:
@@ -749,7 +770,9 @@ class Painter:
         between the top band and the disc."""
         song, style, fr = self.song, self.style, self.frame
         img = backdrop(song, style).copy()
-        if style.show_title:
+        if style.show_title and style.title_image_px > 0 and song.title_image:
+            self.title_image(img)
+        elif style.show_title:
             _, cy, side = disc_place(fr)
             mid = (fr.top + cy - side / 2) / 2
             face = fonts.resolve(style.font)
@@ -763,9 +786,43 @@ class Painter:
             y = mid - 24 if song.artist else mid
             render.lettered(d, (fr.w / 2, y), song.title, title, 255, self.ink, 0.06)
             if song.artist:
-                artist = render.font(face, 30, 400)
+                artist = render.font(fonts.resolve(style.artist_font or style.font), 30, 400)
                 render.lettered(d, (fr.w / 2, mid + 40), song.artist, artist, 175, self.ink, 0.18)
         return img
+
+    def title_image(self, img: Image.Image) -> None:
+        """The song's lettered title, title_image_px high (at most 62 % of the frame's width), in
+        the room between the top band and the disc, painted light with a soft shadow, the artist
+        under it. A stroke is where the image is opaque past 150 of 255, and stronger where it is
+        dark, so a light halo round dark lettering drops out."""
+        song, style, fr = self.song, self.style, self.frame
+        _, cy, side = disc_place(fr)
+        mid = (fr.top + cy - side / 2) / 2
+        a = np.asarray(Image.open(song.title_image).convert("RGBA")).astype(np.float32)
+        alpha = np.clip((a[..., 3] - 150) / 80, 0, 1) * np.clip(
+            1.15 - (a[..., :3].mean(-1) - 45) / 160, 0.55, 1
+        )
+        ys, xs = np.nonzero(alpha > 0.5)
+        if not len(ys):
+            return
+        alpha = alpha[max(0, ys.min() - 6) : ys.max() + 7, max(0, xs.min() - 6) : xs.max() + 7]
+        scale = min(style.title_image_px / alpha.shape[0], 0.62 * fr.w / alpha.shape[1])
+        size = (round(alpha.shape[1] * scale), round(alpha.shape[0] * scale))
+        mask = Image.fromarray(np.rint(alpha * 255).astype(np.uint8), "L").resize(
+            size, Image.LANCZOS
+        )
+        gap = 56 if song.artist else 0
+        x, y = round((fr.w - size[0]) / 2), round(mid - (size[1] + gap) / 2)
+        shadow = Image.new("RGBA", size, (0, 0, 0, 255))
+        shadow.putalpha(mask.filter(ImageFilter.GaussianBlur(6)).point(lambda v: round(v * 0.55)))
+        img.alpha_composite(shadow, (x, y + 4))
+        strokes = Image.new("RGBA", size, (*TITLE_INK, 255))
+        strokes.putalpha(mask)
+        img.alpha_composite(strokes, (x, y))
+        if song.artist:
+            artist = render.font(fonts.resolve(style.artist_font or style.font), 30, 400)
+            at = (fr.w / 2, y + size[1] + 0.7 * gap)
+            render.lettered(ImageDraw.Draw(img), at, song.artist, artist, 175, self.ink, 0.18)
 
     def background(self, t: float, clock: float | None = None) -> Image.Image:
         img = self.base.copy()
@@ -874,11 +931,34 @@ class Painter:
             for i, row in enumerate(part["rows"]):
                 y = part["centre"] + (i - (len(part["rows"]) - 1) / 2) * pitch
                 render.lettered(d, (fr.cx, y), row, f, alpha, self.ink)
+        if self.style.scrim > 0:
+            self.scrim(img, (now, spots["next"]))
         if not self.draft:
             img.alpha_composite(layer)
         elif drawn := layer.getbbox():
             img.alpha_composite(layer.crop(drawn), drawn[:2])
         return img
+
+    def scrim(self, img: Image.Image, parts) -> None:
+        """A soft dark field under these lines, style.scrim dark at its middle, so they read over a
+        busy disc; a line coming in brings its field in with it."""
+        fr = self.frame
+        field = Image.new("L", (fr.w, fr.h), 0)
+        d = ImageDraw.Draw(field)
+        blur = 0.0
+        for part in parts:
+            if part and part["alpha"] > 0:
+                x0, y0, x1, y1 = part["box"]
+                px, py = 0.6 * part["size"], 0.3 * part["size"]
+                d.rounded_rectangle(
+                    (x0 - px, y0 - py, x1 + px, y1 + py),
+                    radius=round(0.5 * part["size"]),
+                    fill=round(255 * min(1.0, self.style.scrim) * min(1.0, part["alpha"] / 0.6)),
+                )
+                blur = max(blur, 0.28 * part["size"])
+        dark = Image.new("RGBA", (fr.w, fr.h), (0, 0, 0, 255))
+        dark.putalpha(field.filter(ImageFilter.GaussianBlur(blur)))
+        img.alpha_composite(dark)
 
     def image(self, t: float, state: tuple | None = None) -> Image.Image:
         """The frame at the video's own time t: the song's moment t while the clip plays, then in
