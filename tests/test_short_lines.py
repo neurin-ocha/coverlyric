@@ -20,9 +20,23 @@ def test_a_line_with_letters_starts_change_before_its_first_letter():
 
 
 def test_a_line_that_would_start_before_the_one_before_keeps_its_own_start():
-    lines = ((1.0, "가나"), (1.3, "다라"))
-    out = tall.at_first_sound(lines, [(1.5,), (1.45, 1.6)])
-    assert out == ((1.5 - CHANGE, "가나"), (1.3, "다라"))
+    lines = ((1.3, ""), (1.4, "다라"))
+    out = tall.at_first_sound(lines, [None, (1.45, 1.6)])
+    assert out == ((1.3, ""), (1.4, "다라"))
+
+
+def test_a_line_does_not_leave_before_its_last_letter_is_lit():
+    # The next line is picked up 0.1 s after the last letter: it waits for that letter, then
+    # LAST_LIT, rather than coming in CHANGE before its own first letter.
+    lines = ((1.0, "가나"), (2.0, "다라"))
+    out = tall.at_first_sound(lines, [(1.2, 1.8), (1.9, 2.2)])
+    assert out[1] == (pytest.approx(1.8 + tall.LAST_LIT), "다라")
+    p = Project.load(DEMO / "demo.json")
+    style = replace(tall.shorts(p.style), highlight="letter", clip_from=0.0, clip_to=6.0)
+    song = replace(p.song(), letters=((1.0, "가나", (1.2, 1.8)), (2.0, "다라", (1.9, 2.2))))
+    painter = tall.Painter(lines, song, style)
+    k, _, lit = painter.lyric_state(1.82)
+    assert k == 0 and lit[-1][1]
 
 
 def test_without_letters_nothing_moves():

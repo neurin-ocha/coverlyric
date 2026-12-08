@@ -44,6 +44,7 @@ GONE_FADE, GONE_SPEED = (
     1.6,
 )  # line_change "clean": gone by this share of the move, this much faster
 OPEN_WINDOW = 1.0  # a loop Short opens in place on a line first sung within this many seconds
+LAST_LIT = 0.05  # a letter line starts no sooner than this after the last letter of the one before
 LEAD_OUT, LEAD_IN = 0.9, 0.45  # loop_lead: the clip's fade out and the lead's fade in, seconds
 MAX_BLOCK = 8  # the longest block of lines 후렴 찾기 compares
 AUDIO_FADE = 0.3
@@ -334,16 +335,21 @@ def at_first_sound(
     lines: tuple[tuple[float, str], ...], times: list[tuple[float, ...] | None]
 ) -> tuple[tuple[float, str], ...]:
     """With letter times, each line starts CHANGE before its first letter, so it is in place when
-    it is first sung; a line that would then start no later than the one before it starts at its
-    own start or its first letter, whichever is sooner."""
+    it is first sung, but not before LAST_LIT after the line before it has lit its last letter, so
+    no line leaves while it is still being sung. A line that would then start no later than the one
+    before it starts at its own start or its first letter, whichever is sooner."""
     out: list[tuple[float, str]] = []
+    before: tuple[float, ...] | None = None
     for (start, text), sung in zip(lines, times, strict=True):
         if sung:
             begin = sung[0] - CHANGE
+            if before:
+                begin = max(begin, before[-1] + LAST_LIT)
             if out and begin <= out[-1][0]:
                 begin = min(start, sung[0])
             start = begin
         out.append((start, text))
+        before = sung
     return tuple(out)
 
 
@@ -719,10 +725,11 @@ class Painter:
     ):
         self.song, self.style, self.draft = song, style, draft
         self.letter = style.highlight == "letter"
-        given = {(start, text): by_word(text, times) for start, text, times in song.letters}
-        # Per line, its letter times; a line comes in no later than its first letter.
-        self.times = [given.get(line) if self.letter else None for line in lines]
-        self.lines = at_first_sound(lines, self.times)
+        given = {(start, text): times for start, text, times in song.letters}
+        # Per line, its letter times as sung, and as lit (by_word).
+        sung = [given.get(line) if self.letter else None for line in lines]
+        self.times = [by_word(text, times) for (_, text), times in zip(lines, sung, strict=True)]
+        self.lines = at_first_sound(lines, sung)
         self.ink = replace(style, lyric_edge="shadow") if self.letter else style
         self.lit = replace(self.ink, lyric_colour=HIGHLIGHT)
         self.frame = frame_of(style)
