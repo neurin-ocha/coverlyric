@@ -111,3 +111,13 @@ def test_play_opens_the_finished_video_only(tmp_path, monkeypatch):
     out.write_bytes(b"x")
     server.open_video({"state": "done", "out": str(out)})
     assert opened == [out]
+
+
+def test_the_advanced_group_stays_open_after_a_restart_and_a_new_folder(tmp_path):
+    home = tmp_path / "home"
+    assert server.App(home).state()["advanced"] is False
+    server.App(home).remember(advanced=True)
+    server.App(home).set_output(str(tmp_path / "videos"))
+    again = server.App(home)
+    assert again.state()["advanced"] is True
+    assert again.output == (tmp_path / "videos").resolve()
