@@ -228,7 +228,7 @@ and plays it in place of the still.
   title, the moving picture and the progress bar. **위치·크기 처음대로** resets the layout.
 - **고급** (advanced): folded at first; open or closed, it stays so the next time the page starts. Only
   the rows the current video uses show.
-  - **케이스 플라스틱** (case plastic, 16:9 CD case): how much the case's plastic blurs and greys what
+  - **케이스 뿌옇게** (case haze, 16:9 CD case): how much the case's plastic blurs and greys what
     shows through it, 0 (clear) to 1, 0.15 at first. A tilted case is always clear.
   - **CD 뒤 빛**, **무지개**, **흔들림** (glow, rainbow, shake; the CD behind the lyrics): 0 (off, the
     default) to 1, following the part's sound. The cover's warm and cool colours light up behind the CD
