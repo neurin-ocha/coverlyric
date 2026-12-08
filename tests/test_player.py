@@ -169,3 +169,14 @@ def test_the_page_keeps_album_and_date(tmp_path):
         "2026.06.23",
         "player",
     )
+
+
+@pytest.mark.parametrize("keys", [{"spin": 0.0}, {"show_cd": False}])
+def test_a_still_cd_frame_does_not_depend_on_painters_before_it(demo, keys):
+    # #90: the still CD and the front were drawn onto the cached backdrop, again by each painter.
+    style = replace(PLAYER, drift=False, **keys)
+    lines, song = demo.preview_lines(), demo.song()
+    first = render.frame(5.0, lines, song, style).tobytes()
+    render.frame(5.0, lines[:-1], song, style)
+    player._painters.clear()
+    assert render.frame(5.0, lines, song, style).tobytes() == first
