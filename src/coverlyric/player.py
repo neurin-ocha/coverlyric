@@ -370,9 +370,12 @@ class Painter:
         r = round(DISC_R * s)
         self.disc_xy = (round(cx) - r, round(cy) - r)
         self.turning = self.disc is not None and style.spin > 0
-        if self.disc is not None and not self.turning:
-            render.place(self.bg, disc_at(self.disc, 0.0), *self.disc_xy)
         if not self.turning:
+            # base() is cached: drawn onto it, the still CD and the front would be drawn again by
+            # every later painter of the same song and style (#90).
+            self.bg = self.bg.copy()
+            if self.disc is not None:
+                render.place(self.bg, disc_at(self.disc, 0.0), *self.disc_xy)
             render.place(self.bg, self.front, *self.front_at)
         self.timing = self.pictures = None
         if moving:

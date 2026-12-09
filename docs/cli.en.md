@@ -25,6 +25,12 @@ uv run coverlyric still demo-song --at 7
 
 The tests run with `uv run pytest`.
 
+Two tools are for changes to the drawing code. `uv run python tools/frames.py compare [REF]` draws a
+fixed set of frames of every look and effect with REF (default `origin/main`) and with the working
+folder, and lists each frame that differs with its count of differing pixels; a change that should
+leave the picture as it was lists none. `uv run python tools/bench.py [PROJECT] [--look NAME]` prints
+how many milliseconds a frame takes and the functions that take the most.
+
 ## The page
 
 ```sh
