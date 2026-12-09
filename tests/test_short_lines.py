@@ -159,7 +159,7 @@ def test_starts_stay_in_order_so_every_line_is_current_once():
     out = tall.at_first_sound(lines, [(1.0, 2.0, 3.0), (2.0, 2.5), (2.6, 2.8)])
     starts = [start for start, _ in out]
     assert starts == sorted(starts) and len(set(starts)) == 3
-    shown = {tall.current(t / 100, out) for t in range(0, 500)}
+    shown = {tall.current(t / 100, out) for t in range(500)}
     assert shown >= {0, 1, 2}
 
 
