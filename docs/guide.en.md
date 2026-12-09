@@ -226,6 +226,19 @@ and plays it in place of the still.
   removes them all.
 - **위치와 크기** (place and size): numbers for the across, down and size of the album, the lyrics, the
   title, the moving picture and the progress bar. **위치·크기 처음대로** resets the layout.
+- **고급** (advanced): folded at first; open or closed, it stays so the next time the page starts. Only
+  the rows the current video uses show.
+  - **케이스 뿌옇게** (case haze, 16:9 CD case): how much the case's plastic blurs and greys what
+    shows through it, 0 (clear) to 1, 0.15 at first. A tilted case is always clear.
+  - **CD 뒤 빛**, **무지개**, **흔들림** (glow, rainbow, shake; the CD behind the lyrics): 0 (off, the
+    default) to 1, following the part's sound. The cover's warm and cool colours light up behind the CD
+    as the sound gets louder, a rainbow sheen moves over the print, and the CD tips and bounces on the
+    beat.
+  - **끝과 처음 섞기 (초)** (end-to-start blend, seconds; with 끝을 처음과 이어지게): this much of the end is
+    mixed into the start at equal strength, picture, sound and subtitles alike. 0.5 at first, at least
+    0.05.
+  - **그림 위 자르기 (px)** (top crop; with bands): this many pixels are cut off the top of the picture
+    between the bands, which moves up; the bottom band grows by as much.
 
 ## 5 Make (만들기)
 
@@ -376,6 +389,11 @@ line.
 - **위 글자**, **아래 글자** (top and bottom text): one line each, dark on a light band and white on a
   dark one, made smaller when larger than **글자 크기** (text size) or taller than the band.
 - With a top text, the title and the artist are not drawn inside the frame, so they do not show twice.
+- **위 큰 글자** (big top text): the top band grows by 150 px and shows one or two large lines in its
+  middle in place of the top text. `|` splits the two lines (`line one|line two`). A line too wide is
+  drawn smaller. The bottom band is as much shorter.
+- **노란 낱말** (yellow words): shown only with a big top text. The words of it to draw in yellow,
+  separated by commas.
 - In 9:16 the bottom band's text can be covered by the Shorts caption; put what must be seen on the
   top band.
 

@@ -955,10 +955,24 @@ function fillBars() {
   $("bars_top").value = s.bars_top;
   $("bars_bottom").value = s.bars_bottom;
   $("bars_size").value = s.bars_size;
+  $("hook").value = s.hook;
+  $("hook_hi").value = s.hook_hi;
+  $("hook-hi-row").hidden = !s.hook;
   for (const b of document.querySelectorAll("#bars-swatches button")) {
     b.style.background = swatchColour(b);
     b.setAttribute("aria-pressed", String(swatchColour(b).toLowerCase() === s.bars_colour.toLowerCase()));
   }
+  fillAdvanced();
+}
+
+// 고급: each row shows only where its key does something.
+function fillAdvanced() {
+  const s = state.style;
+  for (const key of ["case_haze", "disc_glow", "disc_rainbow", "disc_shake", "loop_blend", "crop_top"]) $(key).value = s[key];
+  $("case_haze").disabled = s.layout !== "case";
+  $("disc-fx").hidden = s.upright_look !== "disc";
+  $("loop-blend-row").hidden = !s.loop;
+  $("crop-top-row").hidden = !s.bars;
 }
 
 // The text over a video has its own colours and place; the cover's own look keys do not apply.
@@ -977,6 +991,7 @@ function fillKaraoke() {
   $("disc_wear").checked = s.disc_wear === "worn";
   $("disc-wear-row").hidden = s.upright_look !== "disc";
   $("letter_highlight").checked = s.highlight === "letter";
+  fillAdvanced();
 }
 
 const RATIOS = { wide: "16 / 9", tall: "9 / 16", square: "1 / 1", portrait: "4 / 5" };
@@ -2200,13 +2215,26 @@ function bind() {
   for (const key of ["bars_height", "bars_size"]) {
     $(key).addEventListener("input", (e) => { state.style[key] = Number(e.target.value); scheduleSync(); });
   }
-  for (const key of ["bars_top", "bars_bottom"]) {
+  for (const key of ["bars_top", "bars_bottom", "hook", "hook_hi"]) {
     $(key).addEventListener("input", (e) => { state.style[key] = e.target.value; scheduleSync(); });
   }
+  $("hook").addEventListener("input", (e) => { $("hook-hi-row").hidden = !e.target.value; });
   $("loop").addEventListener("change", (e) => {
     state.style.loop = e.target.checked;
     $("loop-lead-row").hidden = !e.target.checked;
+    fillAdvanced();
     scheduleSync(0);
+  });
+  for (const key of ["case_haze", "disc_glow", "disc_rainbow", "disc_shake"]) {
+    $(key).addEventListener("input", (e) => { state.style[key] = Number(e.target.value); scheduleSync(); });
+  }
+  for (const key of ["loop_blend", "crop_top"]) {
+    $(key).addEventListener("change", (e) => { state.style[key] = Number(e.target.value); scheduleSync(0); });
+  }
+  $("advanced").addEventListener("toggle", (e) => {
+    if (e.target.open === state.advanced) return;
+    state.advanced = e.target.open;
+    api("/api/advanced", { method: "POST", body: JSON.stringify({ open: state.advanced }) }).catch(() => {});
   });
   $("loop_lead").addEventListener("change", (e) => {
     const line = e.target.value === "line";
@@ -2444,6 +2472,7 @@ async function boot() {
   document.addEventListener("visibilitychange", refresh);
   $("lyrics-text").value = state.lines.map(([, x]) => x).join("\n");
   fillAll();
+  $("advanced").open = state.advanced;
   pollRender();
   pollAuto();
   const params = new URLSearchParams(location.search);

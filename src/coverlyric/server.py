@@ -250,14 +250,26 @@ class App:
         LOG.info("the last render did not finish: %s", out.name if out else "?")
         return {"state": "interrupted", "out": str(out) if out else ""}
 
+    def prefs(self) -> dict:
+        """What the page keeps across runs in settings.json; empty when it is missing or unreadable."""
+        try:
+            data = json.loads(self.settings.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return data if isinstance(data, dict) else {}
+
+    def remember(self, **choices) -> None:
+        self.settings.write_text(
+            json.dumps(self.prefs() | choices, ensure_ascii=False), encoding="utf-8"
+        )
+
     def saved_output(self) -> Path | None:
         """The folder the user picked for finished videos, while it is still there (a USB drive may
         be gone); None for the default."""
-        try:
-            folder = json.loads(self.settings.read_text(encoding="utf-8")).get("output") or ""
-        except (OSError, ValueError, AttributeError):
-            return None
-        return Path(folder) if folder and Path(folder).is_dir() else None
+        folder = self.prefs().get("output")
+        if isinstance(folder, str) and folder and Path(folder).is_dir():
+            return Path(folder)
+        return None
 
     def set_output(self, folder: str) -> dict:
         """Finished videos and saved timing files go to this folder from now on, and after a restart;
@@ -271,10 +283,7 @@ class App:
             raise ValueError("이 폴더에는 저장할 수 없습니다. 다른 폴더를 고릅니다.") from e
         self.output = path
         if not self.own_folder:  # a project's page chooses for this run only
-            chosen = "" if path == self.default_output else str(path)
-            self.settings.write_text(
-                json.dumps({"output": chosen}, ensure_ascii=False), encoding="utf-8"
-            )
+            self.remember(output="" if path == self.default_output else str(path))
         LOG.info("output folder: %s", path)
         return self.state()
 
@@ -314,6 +323,7 @@ class App:
         data["output_default"] = self.output == self.default_output
         data["version"] = __version__
         data["outputs"] = cli.outputs(self.project)
+        data["advanced"] = self.prefs().get("advanced") is True
         return data
 
     @editing
@@ -1295,6 +1305,9 @@ def handler(app: App, server_ref: list) -> type[BaseHTTPRequestHandler]:
                 elif url.path == "/api/output":
                     folder = json.loads(self.body() or b"{}").get("folder")
                     self.json(app.pick_output() if folder is None else app.set_output(str(folder)))
+                elif url.path == "/api/advanced":
+                    app.remember(advanced=json.loads(self.body() or b"{}").get("open") is True)
+                    self.json({"ok": True})
                 elif url.path == "/api/save-timing":
                     self.json(app.save_timing(query.get("fmt", ["srt"])[0]))
                 elif url.path == "/api/quit":

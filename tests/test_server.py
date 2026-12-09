@@ -215,3 +215,10 @@ def test_switching_outputs_and_the_save_folder_have_their_own_routes(base, tmp_p
     folder.mkdir()
     state = json.loads(call(f"{base}/api/output", {"folder": str(folder)})[0])
     assert state["output"] == str(folder) and state["current"] == "short"
+
+
+def test_the_page_remembers_the_advanced_group(base, tmp_path):
+    call(f"{base}/api/advanced", {"open": True})
+    assert json.loads(call(f"{base}/api/state")[0])["advanced"] is True
+    call(f"{base}/api/advanced", {"open": False})
+    assert json.loads((tmp_path / "settings.json").read_text("utf-8"))["advanced"] is False
