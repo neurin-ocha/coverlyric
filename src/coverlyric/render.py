@@ -171,6 +171,20 @@ class Style:
     disc_glow: float = 0.0
     disc_rainbow: float = 0.0
     disc_shake: float = 0.0
+    # disc_glow's shape: 0 is a soft disc of light round the CD; above 0 the light spreads over the
+    # whole frame, fading over glow_reach * 0.35 of the CD's radius past its rim, in the cover's
+    # colour lifted glow_lift (0 to 1) towards warm white, or in glow_colour ("#rrggbb") when set.
+    glow_reach: float = 0.0
+    glow_lift: float = 0.0
+    glow_colour: str = ""
+    disc_ease: bool = True  # a loop's disc motion eases back to its first pose at its end
+    shake_scale: str = "song"  # disc_shake's beats measured against the whole song, or the "part"
+    upright_vignette: float = 0.0  # upright: 0 to 1, darker towards the corners of the backdrop
+    # Upright disc: the song's title_image drawn this many px high above the disc, light on the
+    # backdrop, in place of the title text; 0 keeps the text.
+    title_image_px: int = 0
+    artist_font: str = ""  # upright disc: the artist line's font; empty is the style's font
+    scrim: float = 0.0  # upright: 0 to 1, a soft dark field under the line sung and the next one
     loop_blend: float = 0.5  # upright loop: seconds of the end that blend into the start's lead-in
     # Upright with bands: a big caption of one or two lines ("line one|line two") in a top band
     # taller by tall.HOOK_SHIFT, in place of bars_top; hook_hi lists its words drawn yellow

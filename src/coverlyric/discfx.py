@@ -18,6 +18,8 @@ from dataclasses import dataclass
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
+from . import render
+
 RATE = 48000
 ONSETS = 100  # a second
 LEVELS, WINDOW = 20, 2048 / 22050  # loudness values a second, and the seconds each one hears
@@ -76,6 +78,13 @@ def scale(song: np.ndarray, rate: int) -> tuple[float, float]:
     part moves the disc as strongly as it stands out in its song."""
     low, full = flux(song, rate)
     return float(np.percentile(low[1:], 99)) + 1e-9, float(np.percentile(full[1:], 99)) + 1e-9
+
+
+def own_scale(sound: np.ndarray, rate: int) -> tuple[float, float]:
+    """What the onsets are divided by when they are measured against the part itself: the 99th
+    percentile of each band over the part heard twice."""
+    low, full = flux(np.concatenate([sound, sound]), rate)
+    return float(np.percentile(low, 99)) + 1e-9, float(np.percentile(full, 99)) + 1e-9
 
 
 def onsets(
@@ -165,6 +174,29 @@ def glows(cover: Image.Image, radius: int) -> list[Image.Image]:
     return out
 
 
+WARM_WHITE = np.array((255, 236, 200), np.float32)
+
+
+def spread(
+    glow: Image.Image, at: tuple[float, float], radius: int, frame: tuple[int, int], style
+) -> Image.Image:
+    """A glow over the whole frame round the disc centred at `at`: its colour is the middle of the
+    soft glow (`glows`) brightened to full and lifted towards warm white, or style.glow_colour; it
+    fades exponentially past the disc's rim over glow_reach * 0.35 radii."""
+    if style.glow_colour:
+        colour = np.array(render.hex_rgb(style.glow_colour), np.float32)
+    else:
+        middle = np.array(glow.getpixel((3 * radius, 3 * radius))[:3], np.float32)
+        lift = amount(style.glow_lift)
+        colour = middle / max(1.0, middle.max()) * 255 * (1 - lift) + WARM_WHITE * lift
+    w, h = frame
+    yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
+    past = np.maximum(np.hypot(xx - at[0], yy - at[1]) - radius, 0)
+    fall = np.exp(-past / (0.35 * radius * style.glow_reach))
+    planes = [np.broadcast_to(np.float32(v), fall.shape) for v in colour] + [fall * 255]
+    return Image.fromarray(np.dstack(planes).round().astype(np.uint8), "RGBA")
+
+
 @dataclass
 class Glow:
     image: Image.Image
@@ -196,19 +228,23 @@ class Effects:
         self.fps = fps
         self.loop = style.loop
         self.loud = loudness(sound, RATE, style.loop)
+        self.ease = style.disc_ease
         self.glows: list[Glow] = []
         if self.glow:
             w, h = frame
             for k, g in enumerate(glows(cover, radius)):
                 off = SPREAD if k == 0 else -SPREAD
+                share = 1.0 if k == 0 else 0.7
+                if style.glow_reach > 0:
+                    whole = spread(g, (cx + off, cy - off * 0.4), radius, frame, style)
+                    self.glows.append(Glow(whole, whole.getchannel("A"), (0, 0), share))
+                    continue
                 x, y = round(cx - 3 * radius + off), round(cy - 3 * radius - off * 0.4)
                 box = (max(0, -x), max(0, -y), min(g.width, w - x), min(g.height, h - y))
                 if box[2] > box[0] and box[3] > box[1]:
                     part_g = g.crop(box)
                     at = (x + box[0], y + box[1])
-                    self.glows.append(
-                        Glow(part_g, part_g.getchannel("A"), at, 1.0 if k == 0 else 0.7)
-                    )
+                    self.glows.append(Glow(part_g, part_g.getchannel("A"), at, share))
         self.sheen = rainbow(2 * radius) if self.rainbow else None
         self.motion = None
         if self.shake:
@@ -241,7 +277,7 @@ class Effects:
         if self.motion is None:
             return cd, x, y
         tx, ty, bounce = self.motion.at(frame)
-        if self.loop and frame > self.frames - EASE * self.fps:
+        if self.loop and self.ease and frame > self.frames - EASE * self.fps:
             u = (frame - (self.frames - EASE * self.fps)) / (EASE * self.fps)
             tx0, ty0, bounce0 = self.motion.at(0)
             tx, ty, bounce = (
