@@ -173,8 +173,8 @@ class Project:
     lines: list[timing.Line] = field(default_factory=list)
     title_image: str = ""  # lettering of the title, drawn in its place in the opening panel
     clean_tags: bool = True  # lyrics put in lose [..] notes and # lines (timing.sung)
-    # What automatic timing said about a line: {"n": line number from 1, "kind": unplaced | doubtful
-    # | differs, "heard": the words heard, for differs}. Kept so a later look can list them.
+    # What timing said about a line: {"n": line number from 1, "kind": unplaced | doubtful | unsure
+    # | differs, "heard": the words heard for differs, why for unsure}. Kept so a later look can list them.
     notes: list[dict] = field(default_factory=list)
     # When each letter of a line is sung: {"n": line number from 1, "text": the line as it was timed,
     # "times": seconds}. An entry whose line text has changed since is left out of the render.
