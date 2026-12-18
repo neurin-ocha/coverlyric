@@ -735,9 +735,31 @@ def align_letters(project: Project, file: Path, start: str | None, end: str | No
     }
 
 
-def check_starts(project: Project, start: str | None, end: str | None, stem: Path | None) -> dict:
+def kept_copy(file: Path) -> Path:
+    """A copy of the project file beside it, named for now, before a command rewrites timing a
+    person may have set by hand: a wrong run then costs nothing."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    kept = file.with_name(f"{file.stem}.before-check-{stamp}{file.suffix}")
+    k = 1
+    while kept.exists():
+        k += 1
+        kept = file.with_name(f"{file.stem}.before-check-{stamp}-{k}{file.suffix}")
+    shutil.copyfile(file, kept)
+    return kept
+
+
+def check_starts(
+    project: Project,
+    file: Path,
+    start: str | None,
+    end: str | None,
+    stem: Path | None,
+    write: bool = False,
+) -> dict:
     """The line starts of the part (as for align) against one alignment of all its lines at once;
-    flagged: the lines whose start is off by more than startcheck.OFF where the model is sure."""
+    flagged: the lines whose start is off by more than startcheck.OFF where the model is sure;
+    sure: the share of lines the model is sure of. With `write`, the lines move to the alignment
+    (startcheck.placed) and the project is saved, the unsure ones noted for a look."""
     from . import align, startcheck
 
     if why := align.missing():
@@ -748,20 +770,41 @@ def check_starts(project: Project, start: str | None, end: str | None, stem: Pat
     last = seconds(end) if end else (last or song.duration)
     if stem and not stem.is_file():
         raise Usage(f"no such stem: {stem}")
-    rows = startcheck.check(
-        song.audio,
-        project.lines,
-        project.letters,
-        first,
-        last,
-        str(stem) if stem else None,
-        note=say,
-    )
+    args = (song.audio, project.lines, project.letters, first, last, str(stem) if stem else None)
+    if not write:
+        rows = startcheck.check(*args, note=say)
+        result = {}
+    else:
+        found = startcheck.hear(*args, note=say)
+        if found is None:
+            raise ValueError("no letters to align in that part")
+        rows = startcheck.judged(
+            startcheck.rows(found.chosen, found.marks, found.letters), found.edges, found.lettered
+        )
+        done = startcheck.placed(found, rows, project.lines)
+        project.lines = done.lines
+        project.letters = align.merged(project.letters, done.letters)
+        checked = {r.n for r in rows}
+        project.notes = [
+            n for n in project.notes if not (n.get("kind") == "unsure" and n.get("n") in checked)
+        ] + [{"n": n, "kind": "unsure", "heard": why} for n, why in sorted(done.unsure.items())]
+        kept = kept_copy(file)
+        project.save(file)
+        result = {
+            "moved": done.moved,
+            "unsure": done.unsure,
+            "kept_lead": done.lead,
+            "previous": str(kept),
+        }
+    lead = next((r.lead for r in rows if r.lead), 0.0)
     return {
         "checked": len(rows),
         "flagged": [r.n for r in rows if r.flagged],
+        "sure": round(sum(r.sure for r in rows) / len(rows), 2) if rows else 0.0,
+        "lead": lead,
         "from": first,
         "to": last,
+        **result,
         "lines": [
             {
                 "n": r.n,
@@ -770,6 +813,7 @@ def check_starts(project: Project, start: str | None, end: str | None, stem: Pat
                 "off": round(r.off, 3),
                 "score": r.score,
                 "flagged": r.flagged,
+                "edge": r.edge,
                 "text": r.text,
             }
             for r in rows
@@ -934,6 +978,11 @@ def add_commands(sub) -> None:
     ch.add_argument("--from", dest="start", help="first line start, e.g. 1:35 (default: the part)")
     ch.add_argument("--to", dest="end", help="last line start (default: the part's end)")
     ch.add_argument("--stem", type=Path, help="the song's vocals alone (default: separated here)")
+    ch.add_argument(
+        "--write",
+        action="store_true",
+        help="move the lines to the alignment and save; unsure lines are noted for a look",
+    )
 
     se = sub.add_parser(
         "sections", parents=[common, which], help="loop sections a whole number of bars long"
@@ -1093,8 +1142,8 @@ def run(args: argparse.Namespace) -> dict:
         project, file = load(args.project, getattr(args, "output", None))
         return align_letters(project, file, args.start, args.end)
     if args.command == "check":
-        project, _ = load(args.project, getattr(args, "output", None))
-        return check_starts(project, args.start, args.end, args.stem)
+        project, file = load(args.project, getattr(args, "output", None))
+        return check_starts(project, file, args.start, args.end, args.stem, args.write)
     if args.command == "sections":
         project, file = load(args.project, getattr(args, "output", None))
         return loop_sections(project, file, args.length, args.apply)
@@ -1143,11 +1192,30 @@ def text(result: dict) -> str:
     if "checked" in result:
         rows = [
             f"{r['n']:3d} {clock(r['start'])} aligned {clock(r['aligned'])} {r['off']:+6.2f}"
-            f" score {r['score']:.2f}{'  OFF' if r['flagged'] else ''}  {r['text']}"
+            f" score {r['score']:.2f}{'  OFF' if r['flagged'] else ''}"
+            f"{'  edge' if r['edge'] else ''}  {r['text']}"
             for r in result["lines"]
         ]
         flagged = ", ".join(map(str, result["flagged"])) or "none"
-        return "\n".join([*rows, f"checked {result['checked']} lines; off: {flagged}"])
+        sure = result.get("sure", 1.0)
+        tail = [
+            f"sure of {sure:.0%} of the lines"
+            + (" (weak: check the rest by ear)" if sure < 0.5 else "")
+        ]
+        if result.get("lead"):
+            tail.append(
+                f"lines without letters lead their singing by {result['lead']:.2f} s; not off"
+            )
+        if "moved" in result:
+            unsure = ", ".join(f"{n} ({why})" for n, why in result["unsure"].items()) or "none"
+            tail.append(
+                f"moved {len(result['moved'])} lines, {result['kept_lead']:.2f} s before the first"
+                f" letter; unsure: {unsure}"
+            )
+        if "previous" in result:
+            tail.append(f"the project before this run: {result['previous']}")
+        tail.append(f"checked {result['checked']} lines; off: {flagged}")
+        return "\n".join([*rows, *tail])
     if "words" in result:
         return "\n".join(f"{clock(w['start'])}  {w['word']}" for w in result["words"])
     if "timed" in result:
@@ -1172,7 +1240,7 @@ def main(args: argparse.Namespace) -> int:
     print(json.dumps(result, ensure_ascii=False) if args.json else text(result), flush=True)
     if getattr(args, "strict", False) and any(result.get(kind) for kind in CHECK):
         return 4
-    if args.command == "check" and result["flagged"]:
+    if args.command == "check" and result["flagged"] and "moved" not in result:
         return 4
     return 0
 
