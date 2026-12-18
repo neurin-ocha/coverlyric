@@ -39,6 +39,13 @@ PITCH = 1.18  # row distance in em
 BAND_PAD = (30, 16)
 BARS_MOST = 0.25  # a band takes at most this share of the height
 CHANGE = 0.3  # seconds a new line takes to move up into the middle
+GONE_FADE, GONE_SPEED = (
+    0.4,
+    1.6,
+)  # line_change "clean": gone by this share of the move, this much faster
+SUNG_STEP = 0.01  # seconds between the made-up letter times of a line shown all sung
+OPEN_WINDOW = 1.0  # a loop Short opens in place on a line first sung within this many seconds
+LAST_LIT = 0.05  # a letter line starts no sooner than this after the last letter of the one before
 LEAD_OUT, LEAD_IN = 0.9, 0.45  # loop_lead: the clip's fade out and the lead's fade in, seconds
 MAX_BLOCK = 8  # the longest block of lines 후렴 찾기 compares
 AUDIO_FADE = 0.3
@@ -325,6 +332,74 @@ def moved(t: float, k: int, lines: tuple[tuple[float, str], ...], first: float) 
     return min(1.0, max(0.0, (t - begin) / CHANGE))
 
 
+def at_first_sound(
+    lines: tuple[tuple[float, str], ...], times: list[tuple[float, ...] | None]
+) -> tuple[tuple[float, str], ...]:
+    """With letter times, each line starts CHANGE before its first letter, so it is in place when
+    it is first sung, but not before LAST_LIT after the line before it has lit its last letter, so
+    no line leaves while it is still being sung. A line that would then start no later than the one
+    before it starts at its own start or its first letter, whichever is sooner; and every line starts
+    at least LAST_LIT after the one before it, so each is the line on screen for a while."""
+    out: list[tuple[float, str]] = []
+    before: tuple[float, ...] | None = None
+    for (start, text), sung in zip(lines, times, strict=True):
+        if sung:
+            begin = sung[0] - CHANGE
+            if before:
+                begin = max(begin, before[-1] + LAST_LIT)
+            if out and begin <= out[-1][0]:
+                begin = min(start, sung[0])
+            start = begin
+        if out and start <= out[-1][0]:
+            start = out[-1][0] + LAST_LIT
+        out.append((start, text))
+        before = sung
+    return tuple(out)
+
+
+def looped(
+    lines: tuple[tuple[float, str], ...],
+    times: list[tuple[float, ...] | None],
+    clip: tuple[float, float],
+    overlap: float,
+) -> tuple[tuple[tuple[float, str], ...], list[tuple[float, ...] | None]]:
+    """A loop Short's lines read as one list going round. The line first sung within OPEN_WINDOW
+    of the clip's start, when none is on screen there, is in place from the first frame. Over the
+    last CHANGE seconds the opening line moves in, as it does at the start, in place of whatever
+    the song sings next. And the line on screen where the end blends into (overlap before the
+    clip) shows the clip's last line with every letter sung, so the blend crosses like pictures."""
+    first, last = clip
+    starts, texts, sung = [s for s, _ in lines], [x for _, x in lines], list(times)
+    k = current(first, lines)
+    if k < 0 or not texts[k]:
+        k = following(k, lines)
+        opening = sung[k] if k is not None else None
+        if k is None or not opening or opening[0] - first >= OPEN_WINDOW:
+            return lines, times
+    if (opening := sung[k]) and opening[0] >= first:
+        starts[k] = min(starts[k], first - CHANGE)
+    end = last - CHANGE
+    # The lines before the end up to the last one sung; then only the opening line coming round
+    # again, in place of what follows (an empty entry or the song after the clip).
+    kept = next((i for i, s in enumerate(starts) if s >= end), len(starts))
+    closing = next((i for i in range(kept - 1, k - 1, -1) if texts[i]), None)
+    if closing is None:
+        return lines, times
+    kept = closing + 1
+    starts, texts, sung = starts[:kept] + [end], texts[:kept] + [texts[k]], sung[:kept] + [None]
+    count, closing_text = len(sung[closing] or ()), texts[closing]
+    before = current(first - overlap, tuple(zip(starts, texts, strict=True)))
+    if before < k:
+        if before < 0:
+            starts, texts, sung = [first - overlap - CHANGE, *starts], ["", *texts], [None, *sung]
+            before = 0
+        texts[before] = closing_text
+        # Sung by the moment the end blends into, the last letter lit and grown, as at the end.
+        at = first - overlap - POP_IN
+        sung[before] = tuple(at - SUNG_STEP * (count - 1 - i) for i in range(count)) or None
+    return tuple(zip(starts, texts, strict=True)), sung
+
+
 def following(k: int, lines: tuple[tuple[float, str], ...]) -> int | None:
     return next((i for i in range(k + 1, len(lines)) if lines[i][1]), None)
 
@@ -395,6 +470,19 @@ def layout(
             lines[before][1], face, now_px, 700, MAX_ROWS, now_y - GONE_RISE * fr.scale * p, fr
         )
         gone["alpha"] = 1.0 - p
+        if style.line_change == "clean" and now is not None:
+            # Up by GONE_SPEED times the new line's travel, never less than both half heights and
+            # the gap, so the two never overlap; gone by GONE_FADE of the move.
+            travel = max(
+                (now["centre"] - now_y) / (1 - p),
+                (gone["box"][3] - gone["box"][1]) / 2
+                + (rest["box"][3] - rest["box"][1]) / 2
+                + NEXT_GAP * fr.scale,
+            )
+            gone = block(
+                lines[before][1], face, now_px, 700, MAX_ROWS, now_y - GONE_SPEED * travel * p, fr
+            )
+            gone["alpha"] = max(0.0, 1.0 - p / GONE_FADE)
     return {"title": title, "cover": cover, "now": now, "next": nxt, "gone": gone, "progress": p}
 
 
@@ -643,13 +731,11 @@ class Painter:
     ):
         self.song, self.style, self.draft = song, style, draft
         self.letter = style.highlight == "letter"
-        given = {(start, text): by_word(text, times) for start, text, times in song.letters}
-        # Per line, its letter times; a line comes in no later than its first letter.
-        self.times = [given.get(line) if self.letter else None for line in lines]
-        self.lines = tuple(
-            (min(start, times[0]) if times else start, text)
-            for (start, text), times in zip(lines, self.times, strict=True)
-        )
+        given = {(start, text): times for start, text, times in song.letters}
+        # Per line, its letter times as sung, and as lit (by_word).
+        sung = [given.get(line) if self.letter else None for line in lines]
+        self.times = [by_word(text, times) for (_, text), times in zip(lines, sung, strict=True)]
+        self.lines = at_first_sound(lines, sung)
         self.ink = replace(style, lyric_edge="shadow") if self.letter else style
         self.lit = replace(self.ink, lyric_colour=HIGHLIGHT)
         self.frame = frame_of(style)
@@ -664,9 +750,17 @@ class Painter:
         self.lead = lead(style, song, lines)
         if self.lead:
             self.overlap = blend(style)
+            # A line first sung after the clip stays blank, wherever its start was moved.
             self.lines = tuple(
-                (start, text) if start < self.span[1] else (start, "") for start, text in self.lines
+                (start, text)
+                if (letters[0] if letters else given_start) < self.span[1]
+                else (start, "")
+                for (start, text), (given_start, _), letters in zip(
+                    self.lines, lines, sung, strict=True
+                )
             )
+        elif self.overlap and self.letter:
+            self.lines, self.times = looped(self.lines, self.times, self.span, self.overlap)
         self.lead = self.lead or self.overlap
         self.last: tuple = (None, b"")
         self.fps = render.rate(style)
@@ -923,6 +1017,8 @@ class Painter:
                 continue
             alpha = round(255 * part["alpha"])
             times = self.times[k] if part is now else None
+            if part is spots["gone"] and self.style.line_change == "clean" and k > 0:
+                times = self.times[k - 1]
             if times:
                 letters(d, part, alpha, times, t, fr.cx, self.ink, self.lit)
                 continue

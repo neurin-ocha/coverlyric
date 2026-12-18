@@ -380,6 +380,14 @@ line.
   A punctuation mark touching a letter (`냥,` `있어?` `'반`) lights and grows with it: with the letter
   before it, or for an opening mark the one after it. A mark standing alone between spaces stays as
   it is. Lyrics over a video do the same.
+  - A line with letter times starts moving in 0.3 s before its first letter, so it is in place when
+    it is first sung, but not sooner than 0.05 s after the line before it has lit its last letter,
+    so a line never leaves while it is still being sung.
+  - With **끝을 처음과 이어지게** (and no lead at the end) the lyrics read as one list going round. A
+    line first sung within 1 s of the part's start is in place from the first frame. Over the last
+    0.3 s that first line moves in as it did at the start, in place of the empty line or the lyrics
+    after the part. The moment before the part, which the end blends into, shows the part's last
+    line with every letter sung, so the two pictures that blend are alike.
 
 **위아래 띠** (bands): off at first; switching them on shows their fields.
 
