@@ -90,6 +90,7 @@ and its `.srt`, `.lrc` and `.png` thumbnail are saved in the same folder. Where 
 | `chorus <project> [--length 30] [--apply]` | The block of lines repeated most, as a Short's part (`from`, `to`). `--apply` makes the project an upright video of that part (9:16 if it was 16:9). Fails when no line comes back. |
 | `sections <project> [--length 30] [--apply N]` | Up to 8 loop sections a whole number of bars long, near the length, the strongest opening first. A section starts on the beat a line starts on (or the beat before it) and gets one bar more or less when that ends it just before the next line comes in. `--apply N` makes the project a looping upright video of section N (`loop=true`). Needs the `align` extra. |
 | `align <project> [--from 1:35] [--to 2:42]` | When each letter of the lines starting in that stretch is sung, saved as the project's `letters` (used by `highlight=letter`). By default an upright project's part, else the whole song. The vocals are separated from the song (demucs) and each letter is placed as one syllable (torchaudio MMS_FA). A line whose first letter comes more than 0.6 s after the line starts, whose last letter reaches the next line, or whose letters are bunched into less than 0.05 s each is placed again: from the starts of the words heard in it when the `auto` extra is installed, else evenly. It says how many lines it placed again, and `project show` marks them. The first run downloads the models, about 1.2 GB, once. Needs the `align` extra. |
+| `check <project> [--from 1:35] [--to 2:42] [--stem <vocals>]` | Checks the line starts against the singing, without trusting them: every letter of every line in that stretch goes to the aligner as one sequence over the vocals (whole song by default, else as for `align`), and the alignment alone decides where each line falls. Each line is listed with its start (its first letter's time when it has letter times), the aligned start, the difference and a score from 0 to 1 (the median of its letters'). A line more than 0.25 s off with a score above 0.6 is marked `OFF`, and then the command exits 4. Held vowels and screams align with a low score and are listed, never marked. `--stem` takes a vocal track of the song made before; without it the vocals are separated first (demucs). It changes nothing in the project. Needs the `align` extra. |
 | `project lines <project> --shift -0.3` | Moves every timed line; `--range 5` or `--range 5-9` moves only those lines. |
 | `project lines <project> --set 5=1:12.4 --text 5="new words"` | Changes one line's time or text. Times take `72.4` or `1:12.4`. |
 | `project lines <project> --import <subtitles>` / `--from-lyrics <file>` | Lines and times again from a subtitle file, or lines without times from a lyrics file. Letter times (`letters`) of lines whose number or text no longer match are dropped. |
@@ -107,7 +108,7 @@ and its `.srt`, `.lrc` and `.png` thumbnail are saved in the same folder. Where 
 
 Lines and letter times belong to the song and every output uses them; the look settings, the
 moving picture and `video=` belong to one output. Commands work on the current output.
-`render`, `still`, `srt`, `chorus`, `sections`, `align`, `project show` and `project set` take
+`render`, `still`, `srt`, `chorus`, `sections`, `align`, `check`, `project show` and `project set` take
 `--output ID` to work on another one without changing which one is current.
 
 `video=` and `title_image=` of `project set` replace or delete only the file the project listed, and
@@ -123,7 +124,7 @@ Output is UTF-8 whatever the console is set to.
 | 1 | failed (the reason on standard error, and as `error` with `--json`) |
 | 2 | the command was given wrong (unknown key, a value that is not a time, no such line) |
 | 3 | not enough memory |
-| 4 | made, but some lines need a check (only with `--strict`) |
+| 4 | made, but some lines need a check (only with `--strict`); for `check`, a line is off |
 
 Trying it on the demo song (`timing.srt` is your own subtitle file):
 
@@ -183,7 +184,7 @@ The Start menu shortcut runs `가사영상 만들기.bat`, which runs `tools/sta
 `COVERLYRIC_HOME`, else the first line of `%LOCALAPPDATA%\coverlyric\data-folder.txt` (written by the
 installer), else `Documents\coverlyric`.
 
-`align` and `sections` need the `align` extra. torch 2.7 runs on Python 3.12 and 3.13 only, so they run in an environment of their own:
+`align`, `check` and `sections` need the `align` extra. torch 2.7 runs on Python 3.12 and 3.13 only, so they run in an environment of their own:
 
 ```powershell
 uv run --isolated --python 3.13 --extra align coverlyric align <project>

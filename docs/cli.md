@@ -89,6 +89,7 @@ uv run --extra auto coverlyric make --audio 노래.mp3 --cover 표지.png --lyri
 | `chorus <프로젝트> [--length 30] [--apply]` | 가장 많이 되풀이되는 줄 묶음을 찾아 쇼츠 구간(`from`, `to`)으로 보여 줍니다. `--apply` 는 프로젝트를 그 구간의 세로 영상으로 바꿉니다(16:9 였으면 9:16). 되풀이되는 줄이 없으면 실패합니다. |
 | `sections <프로젝트> [--length 30] [--apply N]` | 마디 수가 정수인 반복 구간을 길이에 가깝게, 시작이 강한 순서로 8개까지 보여 줍니다. 구간은 줄이 시작하는 박(또는 그 앞 박)에서 시작하고, 다음 줄이 들어오기 직전에 끝나도록 한 마디 더하거나 뺍니다. `--apply N` 은 프로젝트를 N번 구간의 반복 세로 영상으로 바꿉니다(`loop=true`). `align` 추가 설치가 필요합니다. |
 | `align <프로젝트> [--from 1:35] [--to 2:42]` | 그 사이에 시작하는 줄의 글자마다 부르는 시간을 정해 프로젝트의 `letters` 에 저장합니다(`highlight=letter` 가 씁니다). 처음 값은 세로 영상이면 그 구간, 아니면 노래 전체. 노래에서 목소리만 떼어(demucs) 글자 하나를 한 음절로 맞춥니다(torchaudio MMS_FA). 첫 글자가 줄 시작보다 0.6초 넘게 늦거나, 마지막 글자가 다음 줄에 닿거나, 글자들이 한 글자에 0.05초도 안 되게 몰린 줄은 다시 놓습니다: `auto` 추가 설치가 있으면 그 줄에서 들린 낱말의 시작에서, 없으면 고르게. 다시 놓은 줄 수를 알려 주고 `project show` 에 표시합니다. 처음 한 번 모델 약 1.2 GB를 내려받습니다. `align` 추가 설치가 필요합니다. |
+| `check <프로젝트> [--from 1:35] [--to 2:42] [--stem <목소리>]` | 줄 시작 시간을 믿지 않고 노래에 대어 봅니다: 그 사이 모든 줄의 모든 글자를 한 줄로 이어 목소리 전체에 맞추고(처음 값은 노래 전체, 아니면 `align` 과 같게), 줄이 어디에 놓이는지는 그 맞춤만으로 정합니다. 줄마다 시작(글자 시간이 있으면 첫 글자 시간), 맞춘 시작, 그 차이, 0에서 1 사이 점수(글자 점수의 중앙값)를 보여 줍니다. 0.25초 넘게 어긋나고 점수가 0.6을 넘는 줄은 `OFF` 로 표시하고, 그러면 종료 코드 4로 끝납니다. 길게 끄는 모음과 비명은 점수가 낮게 맞춰져 목록에만 나오고 표시되지 않습니다. `--stem` 은 미리 만든 목소리 트랙을 씁니다; 없으면 먼저 목소리를 떼어 냅니다(demucs). 프로젝트는 바꾸지 않습니다. `align` 추가 설치가 필요합니다. |
 | `project lines <프로젝트> --shift -0.3` | 시간이 있는 줄을 모두 옮깁니다. `--range 5` 나 `--range 5-9` 는 그 줄만 옮깁니다. |
 | `project lines <프로젝트> --set 5=1:12.4 --text 5="고친 글자"` | 한 줄의 시간이나 글자를 바꿉니다. 시간은 `72.4`, `1:12.4` 모두 됩니다. |
 | `project lines <프로젝트> --import <자막>` / `--from-lyrics <가사>` | 줄과 시간을 자막 파일에서, 또는 시간 없이 가사 파일에서 다시 넣습니다. 번호나 글자가 더는 맞지 않는 줄의 글자 시간(`letters`)은 지웁니다. |
@@ -106,7 +107,7 @@ uv run --extra auto coverlyric make --audio 노래.mp3 --cover 표지.png --lyri
 
 줄과 글자 시간은 노래에 하나만 있어 모든 영상이 같이 쓰고, 모양 설정, 움직이는 그림, `video=` 는
 영상마다 따로 있습니다. 명령은 지금 영상에 적용됩니다. `render`, `still`, `srt`, `chorus`,
-`sections`, `align`, `project show`, `project set` 은 `--output ID` 로 지금 영상을 바꾸지 않고
+`sections`, `align`, `check`, `project show`, `project set` 은 `--output ID` 로 지금 영상을 바꾸지 않고
 다른 영상에 적용합니다.
 
 `project set` 의 `video=` 와 `title_image=` 는 프로젝트에 적혀 있던 그 파일만, 다른 영상이 쓰지 않을 때
@@ -122,7 +123,7 @@ uv run --extra auto coverlyric make --audio 노래.mp3 --cover 표지.png --lyri
 | 1 | 실패 (이유는 표준 오류와 `--json` 의 `error`) |
 | 2 | 명령을 잘못 씀 (없는 키, 시간이 아닌 값, 없는 줄 번호) |
 | 3 | 메모리 부족 |
-| 4 | 만들었지만 확인할 줄이 있음 (`--strict` 일 때만) |
+| 4 | 만들었지만 확인할 줄이 있음 (`--strict` 일 때만); `check` 에서는 어긋난 줄이 있음 |
 
 데모 노래로 해 보기 (자막 `timing.srt` 는 직접 만든 것):
 
@@ -180,7 +181,7 @@ Claude 앱은 찍힌 `mcpServers` 항목을 설정 파일(설정, 개발자, 구
 데이터 폴더는 `COVERLYRIC_HOME`, 없으면 `%LOCALAPPDATA%\coverlyric\data-folder.txt` 의 첫 줄(설치
 프로그램이 씀), 없으면 문서\coverlyric 입니다.
 
-`align` 과 `sections` 는 추가 설치 `align` 이 필요합니다. torch 2.7 이 Python 3.12, 3.13 에서만 돌기 때문에 따로 된 환경에서 실행합니다:
+`align`, `check`, `sections` 는 추가 설치 `align` 이 필요합니다. torch 2.7 이 Python 3.12, 3.13 에서만 돌기 때문에 따로 된 환경에서 실행합니다:
 
 ```powershell
 uv run --isolated --python 3.13 --extra align coverlyric align <프로젝트>

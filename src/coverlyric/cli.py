@@ -34,6 +34,7 @@ COMMANDS = (
     "make",
     "chorus",
     "align",
+    "check",
     "sections",
     "srt",
     "output",
@@ -734,6 +735,48 @@ def align_letters(project: Project, file: Path, start: str | None, end: str | No
     }
 
 
+def check_starts(project: Project, start: str | None, end: str | None, stem: Path | None) -> dict:
+    """The line starts of the part (as for align) against one alignment of all its lines at once;
+    flagged: the lines whose start is off by more than startcheck.OFF where the model is sure."""
+    from . import align, startcheck
+
+    if why := align.missing():
+        raise ValueError(why)
+    song = project.song()
+    first, last = tall.span(project.style, song) if render.is_upright(project.style) else (0, 0)
+    first = seconds(start) if start else first
+    last = seconds(end) if end else (last or song.duration)
+    if stem and not stem.is_file():
+        raise Usage(f"no such stem: {stem}")
+    rows = startcheck.check(
+        song.audio,
+        project.lines,
+        project.letters,
+        first,
+        last,
+        str(stem) if stem else None,
+        note=say,
+    )
+    return {
+        "checked": len(rows),
+        "flagged": [r.n for r in rows if r.flagged],
+        "from": first,
+        "to": last,
+        "lines": [
+            {
+                "n": r.n,
+                "start": r.start,
+                "aligned": r.aligned,
+                "off": round(r.off, 3),
+                "score": r.score,
+                "flagged": r.flagged,
+                "text": r.text,
+            }
+            for r in rows
+        ],
+    }
+
+
 def loop_sections(project: Project, file: Path, length: float, apply: int | None) -> dict:
     """The loop sections of the song; with `apply`, the project becomes a looping Short of one."""
     from . import align, sections
@@ -881,6 +924,16 @@ def add_commands(sub) -> None:
     al.add_argument("project", type=Path)
     al.add_argument("--from", dest="start", help="first line start, e.g. 1:35 (default: the part)")
     al.add_argument("--to", dest="end", help="last line start (default: the part's end)")
+
+    ch = sub.add_parser(
+        "check",
+        parents=[common, which],
+        help="line starts against one alignment of all lines at once; exit 4 if any is off",
+    )
+    ch.add_argument("project", type=Path)
+    ch.add_argument("--from", dest="start", help="first line start, e.g. 1:35 (default: the part)")
+    ch.add_argument("--to", dest="end", help="last line start (default: the part's end)")
+    ch.add_argument("--stem", type=Path, help="the song's vocals alone (default: separated here)")
 
     se = sub.add_parser(
         "sections", parents=[common, which], help="loop sections a whole number of bars long"
@@ -1039,6 +1092,9 @@ def run(args: argparse.Namespace) -> dict:
     if args.command == "align":
         project, file = load(args.project, getattr(args, "output", None))
         return align_letters(project, file, args.start, args.end)
+    if args.command == "check":
+        project, _ = load(args.project, getattr(args, "output", None))
+        return check_starts(project, args.start, args.end, args.stem)
     if args.command == "sections":
         project, file = load(args.project, getattr(args, "output", None))
         return loop_sections(project, file, args.length, args.apply)
@@ -1084,6 +1140,14 @@ def text(result: dict) -> str:
             f"  {s['text']}"
             for s in result["sections"]
         )
+    if "checked" in result:
+        rows = [
+            f"{r['n']:3d} {clock(r['start'])} aligned {clock(r['aligned'])} {r['off']:+6.2f}"
+            f" score {r['score']:.2f}{'  OFF' if r['flagged'] else ''}  {r['text']}"
+            for r in result["lines"]
+        ]
+        flagged = ", ".join(map(str, result["flagged"])) or "none"
+        return "\n".join([*rows, f"checked {result['checked']} lines; off: {flagged}"])
     if "words" in result:
         return "\n".join(f"{clock(w['start'])}  {w['word']}" for w in result["words"])
     if "timed" in result:
@@ -1107,6 +1171,8 @@ def main(args: argparse.Namespace) -> int:
         return fail(args, jobs.failure(e), code)
     print(json.dumps(result, ensure_ascii=False) if args.json else text(result), flush=True)
     if getattr(args, "strict", False) and any(result.get(kind) for kind in CHECK):
+        return 4
+    if args.command == "check" and result["flagged"]:
         return 4
     return 0
 
