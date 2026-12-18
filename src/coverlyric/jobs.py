@@ -112,10 +112,11 @@ def shorts_beside(
     still.resize((still.width * 2 // 3, still.height * 2 // 3), Image.LANCZOS).save(
         out.with_suffix(".png")
     )
-    timed = [(t - first, text) for t, text in project.lines if first <= t < last]
+    # The same cues as `coverlyric srt`, for both files: a looped Short's first line shows from
+    # frame 0 though its entry starts before the clip, and with a loop lead the lead's line closes.
+    rows, _ = tall.cues(project.style, song, project.lines)
+    timed = [(a, text) for a, _, text in rows]
     out.with_suffix(".lrc").write_text(
         timing.to_lrc(timed, project.title, project.artist), encoding="utf-8"
     )
-    # The same cues as `coverlyric srt`: with a loop lead, the lead's line closes the file.
-    rows, _ = tall.cues(project.style, song, project.lines)
     out.with_suffix(".srt").write_text(timing.srt(rows), encoding="utf-8")
