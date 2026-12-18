@@ -735,6 +735,19 @@ def align_letters(project: Project, file: Path, start: str | None, end: str | No
     }
 
 
+def kept_copy(file: Path) -> Path:
+    """A copy of the project file beside it, named for now, before a command rewrites timing a
+    person may have set by hand: a wrong run then costs nothing."""
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    kept = file.with_name(f"{file.stem}.before-check-{stamp}{file.suffix}")
+    k = 1
+    while kept.exists():
+        k += 1
+        kept = file.with_name(f"{file.stem}.before-check-{stamp}-{k}{file.suffix}")
+    shutil.copyfile(file, kept)
+    return kept
+
+
 def check_starts(
     project: Project,
     file: Path,
@@ -775,8 +788,14 @@ def check_starts(
         project.notes = [
             n for n in project.notes if not (n.get("kind") == "unsure" and n.get("n") in checked)
         ] + [{"n": n, "kind": "unsure", "heard": why} for n, why in sorted(done.unsure.items())]
+        kept = kept_copy(file)
         project.save(file)
-        result = {"moved": done.moved, "unsure": done.unsure, "kept_lead": done.lead}
+        result = {
+            "moved": done.moved,
+            "unsure": done.unsure,
+            "kept_lead": done.lead,
+            "previous": str(kept),
+        }
     lead = next((r.lead for r in rows if r.lead), 0.0)
     return {
         "checked": len(rows),
@@ -1193,6 +1212,8 @@ def text(result: dict) -> str:
                 f"moved {len(result['moved'])} lines, {result['kept_lead']:.2f} s before the first"
                 f" letter; unsure: {unsure}"
             )
+        if "previous" in result:
+            tail.append(f"the project before this run: {result['previous']}")
         tail.append(f"checked {result['checked']} lines; off: {flagged}")
         return "\n".join([*rows, *tail])
     if "words" in result:

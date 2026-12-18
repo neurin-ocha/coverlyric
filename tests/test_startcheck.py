@@ -3,7 +3,9 @@
 import argparse
 import json
 import sys
+import time
 import types
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -267,10 +269,35 @@ def test_write_saves_the_moved_lines_and_their_notes(tmp_path, monkeypatch, caps
     lines = [(2.0, "가나"), (12.0, "다")]
     found = heard_of(lines, [(2.5, 2.7, 0.9), (2.8, 3.0, 0.9), (12.4, 12.6, 0.3)])
     monkeypatch.setattr(startcheck, "hear", lambda *a, **k: found)
+    before = (folder / "project.json").read_bytes()
     assert cli.main(parse(["check", str(folder), "--write", "--json"])) == 0
     got = json.loads(capsys.readouterr().out.splitlines()[-1])
+    kept = Path(got["previous"])
+    assert kept.parent == folder and kept.name.startswith("project.before-check-")
+    assert kept.read_bytes() == before, "the hand timing is kept as it was"
     assert got["moved"] == [1] and got["unsure"] == {"2": "no onset"} and got["sure"] == 0.5
     saved = json.loads((folder / "project.json").read_text(encoding="utf-8"))
     assert saved["lines"][0] == [2.46, "가나"] and saved["lines"][1] == [12.0, "다"]
     assert saved["notes"] == [{"n": 2, "kind": "unsure", "heard": "no onset"}]
     assert saved["letters"] == [{"n": 1, "text": "가나", "times": [2.46, 2.76]}]
+
+
+def test_each_write_keeps_its_own_copy_and_says_where(tmp_path, monkeypatch, capsys):
+    folder = project(tmp_path)
+    monkeypatch.setattr(media, "duration", lambda path: 60.0)
+    monkeypatch.setattr(align, "missing", lambda names=(): None)
+    monkeypatch.setattr(time, "strftime", lambda fmt: "20261218-120000")
+    lines = [(2.0, "가나"), (12.0, "다")]
+    found = heard_of(lines, [(2.5, 2.7, 0.9), (2.8, 3.0, 0.9), (12.4, 12.6, 0.9)])
+    monkeypatch.setattr(startcheck, "hear", lambda *a, **k: found)
+    first = (folder / "project.json").read_bytes()
+    assert cli.main(parse(["check", str(folder), "--write"])) == 0
+    out = capsys.readouterr().out
+    one = folder / "project.before-check-20261218-120000.json"
+    assert f"the project before this run: {one}" in out
+    second = (folder / "project.json").read_bytes()
+    assert cli.main(parse(["check", str(folder), "--write"])) == 0
+    two = folder / "project.before-check-20261218-120000-2.json"
+    assert one.read_bytes() == first and two.read_bytes() == second, (
+        "a second run in the same second"
+    )
