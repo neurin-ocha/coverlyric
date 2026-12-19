@@ -534,7 +534,8 @@ def script(ch: str) -> str:
 def by_word(text: str, times: tuple[float, ...] | None) -> tuple[float, ...] | None:
     """Letter times with each Latin-script word lit whole: every character of a space-delimited
     word with Latin letters and no Hangul takes its first letter's time, so the word is lit and grown
-    from then until the next word starts (later). Sung English is heard a word at a time, not a
+    from then until the next word starts (later). In a word that joins English to Hangul (Sexy하고),
+    the English part takes its first letter's time. Sung English is heard a word at a time, not a
     letter at a time; a Hangul letter is one sung syllable and keeps its own time."""
     if not times:
         return times
@@ -543,13 +544,24 @@ def by_word(text: str, times: tuple[float, ...] | None) -> tuple[float, ...] | N
         span = range(j, j + len(word))
         j += len(word)
         kinds = {script(ch) for ch in word}
-        if "latin" in kinds and "hangul" not in kinds and span.stop <= len(out):
+        if "latin" not in kinds or span.stop > len(out):
+            continue
+        if "hangul" not in kinds:
             first = next(
                 (i for i, ch in zip(span, word, strict=True) if ch.isalpha()), j - len(word)
             )
             for i in span:
                 out[i] = times[first]
+            continue
+        for i, ch, prev in zip(span[1:], word[1:], word[:-1], strict=True):
+            if latin_run(ch) and latin_run(prev):
+                out[i] = out[i - 1]
     return tuple(out)
+
+
+def latin_run(ch: str) -> bool:
+    """Whether ch continues an English word inside a word that also has Hangul (Sexy하고)."""
+    return script(ch) == "latin" or ch == "'"
 
 
 def later(times: tuple[float, ...], j: int) -> float:
