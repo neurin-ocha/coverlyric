@@ -27,7 +27,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont, ImageOps
 
-from . import anim, fonts, interlude, media
+from . import anim, fonts, interlude, media, timing
 
 # 24 fps: the slow turn of the disc and the eased lyric list look the same as at 30, with a fifth
 # fewer frames to draw and encode.
@@ -70,6 +70,7 @@ EDGE = 70
 BAND_ALPHA = 165
 OUTLINE_WIDTH = 0.06  # of the font size
 SHADOW_DROP, SHADOW_ALPHA = 0.05, 0.7  # offset as a share of the font size, and strength
+LETTER_GAP = 0.07  # letter_lead: seconds after the line before's last letter a line may move on
 TITLE_Y, ARTIST_Y, TITLE_BOX = 100, 162, 240
 INTRO_FADE = 0.8  # seconds the opening title card takes to fade into the song's frame
 # In a long intro the title and the artist show in the lyric panel and go before the lines come in:
@@ -192,6 +193,9 @@ class Style:
     # Upright: how the line sung before leaves as the next one comes: "move" rises and fades with it;
     # "clean" scrolls up faster, is gone within 0.4 of the move and keeps its letters lit till then.
     line_change: str = "move"
+    # 16:9 case and disc: a line with letter times is moved onto this many seconds before its first
+    # letter, never sooner than LETTER_GAP after the line before has its last; 0 moves it on its start.
+    letter_lead: float = 0.0
     loop_blend: float = 0.5  # upright loop: seconds of the end that blend into the start's lead-in
     # Upright with bands: a big caption of one or two lines ("line one|line two") in a top band
     # taller by tall.HOOK_SHIFT, in place of bars_top; hook_hi lists its words drawn yellow
@@ -1393,6 +1397,9 @@ class Painter:
         shared: str | None = None,
         moving: tuple[str, anim.Timing] | None = None,
     ):
+        given = given_times(lines, song)
+        if style.letter_lead > 0:
+            lines = timing.placed_by_letters(lines, given, style.letter_lead, LETTER_GAP)
         self.lines, self.song, self.style = lines, song, style
         self.g = g = geometry(style)
         stamped = stamp(song.art)
@@ -1437,7 +1444,7 @@ class Painter:
         self.card = intro_card(song, style, stamped) if self.intro > 0 else None
         self.steps = opening_steps(lines, style)
         self.outro = outro_start(lines, song, style)
-        self.gap_bars = bars_of(lines, song, style)
+        self.gap_bars = bars_of(lines, song, style, given)
         self.opening = opening_panel(song, style) if self.steps or self.outro else None
         if shared and self.disc is not None and not tucked and (turning := turn_set(style)):
             self.turns = Turns(shared, *turning)
@@ -1577,17 +1584,35 @@ class Painter:
         return raw
 
 
+def given_times(
+    lines: tuple[tuple[float, str], ...], song: Song
+) -> tuple[tuple[float, ...] | None, ...]:
+    """Each line's letter times on the video's clock (the lines' own, padded), None where it has none.
+    The letter times are on the song's clock."""
+    lead = song.lead
+    given = {
+        (round(s + lead, 3), text): tuple(x + lead for x in times)
+        for s, text, times in song.letters
+        if times
+    }
+    return tuple(given.get((round(s, 3), text)) if text else None for s, text in lines)
+
+
 def bars_of(
-    lines: tuple[tuple[float, str], ...], song: Song, style: Style
+    lines: tuple[tuple[float, str], ...],
+    song: Song,
+    style: Style,
+    given: tuple[tuple[float, ...] | None, ...] | None = None,
 ) -> interlude.Bars | None:
     """The interlude look of this song, or None when the style has none or no gap is long enough.
-    Lines are on the video's clock (padded); the letter times and the audio file on the song's. With
-    an outro title, the empty entry at the end is a gap until the title card comes."""
+    Lines are on the video's clock (padded); the audio file on the song's. `given` is each line's
+    letter times (given_times), for lines that no longer start where the letter times were set.
+    With an outro title, the empty entry at the end is a gap until the title card comes."""
     if style.interlude not in interlude.LOOKS or not song.audio or not lines:
         return None
     lead = song.lead
-    firsts = {round(s + lead, 3): times[0] + lead for s, _, times in song.letters if times}
-    letters = {k: firsts[key] for k, (s, _) in enumerate(lines) if (key := round(s, 3)) in firsts}
+    given = given_times(lines, song) if given is None else given
+    letters = {k: times[0] for k, times in enumerate(given) if times}
     outro = outro_start(lines, song, style)
     end = outro + interlude.EASE_OUT if outro is not None else None
     found = interlude.gaps(lines, moves(tuple(s for s, _ in lines)), letters, end)

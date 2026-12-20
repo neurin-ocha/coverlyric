@@ -336,26 +336,8 @@ def moved(t: float, k: int, lines: tuple[tuple[float, str], ...], first: float) 
 def at_first_sound(
     lines: tuple[tuple[float, str], ...], times: list[tuple[float, ...] | None]
 ) -> tuple[tuple[float, str], ...]:
-    """With letter times, each line starts CHANGE before its first letter, so it is in place when
-    it is first sung, but not before LAST_LIT after the line before it has lit its last letter, so
-    no line leaves while it is still being sung. A line that would then start no later than the one
-    before it starts at its own start or its first letter, whichever is sooner; and every line starts
-    at least LAST_LIT after the one before it, so each is the line on screen for a while."""
-    out: list[tuple[float, str]] = []
-    before: tuple[float, ...] | None = None
-    for (start, text), sung in zip(lines, times, strict=True):
-        if sung:
-            begin = sung[0] - CHANGE
-            if before:
-                begin = max(begin, before[-1] + LAST_LIT)
-            if out and begin <= out[-1][0]:
-                begin = min(start, sung[0])
-            start = begin
-        if out and start <= out[-1][0]:
-            start = out[-1][0] + LAST_LIT
-        out.append((start, text))
-        before = sung
-    return tuple(out)
+    """timing.placed_by_letters with CHANGE before the first letter and LAST_LIT after the last."""
+    return timing.placed_by_letters(lines, times, CHANGE, LAST_LIT)
 
 
 def looped(
