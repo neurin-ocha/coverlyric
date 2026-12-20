@@ -70,7 +70,7 @@ EDGE = 70
 BAND_ALPHA = 165
 OUTLINE_WIDTH = 0.06  # of the font size
 SHADOW_DROP, SHADOW_ALPHA = 0.05, 0.7  # offset as a share of the font size, and strength
-LETTER_GAP = 0.07  # letter_lead: seconds after the line before's last letter a line may move on
+LETTER_GAP = 0.07  # letter_lead: seconds after the line before's last letter a move may be centred
 TITLE_Y, ARTIST_Y, TITLE_BOX = 100, 162, 240
 INTRO_FADE = 0.8  # seconds the opening title card takes to fade into the song's frame
 # In a long intro the title and the artist show in the lyric panel and go before the lines come in:
@@ -193,8 +193,9 @@ class Style:
     # Upright: how the line sung before leaves as the next one comes: "move" rises and fades with it;
     # "clean" scrolls up faster, is gone within 0.4 of the move and keeps its letters lit till then.
     line_change: str = "move"
-    # 16:9 case and disc: the band is on a line with letter times this many seconds before its first
-    # letter, and leaves the line before no sooner than LETTER_GAP after its last; 0 moves on the start.
+    # 16:9 case and disc: the move onto a line with letter times is centred this many seconds before
+    # its first letter, and never centred sooner than LETTER_GAP after the line before has its last
+    # (moves() centres every move on its line's start); 0 keeps the lines' own starts.
     letter_lead: float = 0.0
     loop_blend: float = 0.5  # upright loop: seconds of the end that blend into the start's lead-in
     # Upright with bands: a big caption of one or two lines ("line one|line two") in a top band
@@ -1399,13 +1400,8 @@ class Painter:
     ):
         given = given_times(lines, song)
         if style.letter_lead:
-            # moves() centres each move on its line's start and takes at most SCROLL: half of it on
-            # both rules keeps the band on a line until LETTER_GAP after its last letter, and has it
-            # on the next one letter_lead before its first.
-            half = SCROLL / 2
-            lines = timing.placed_by_letters(
-                lines, given, style.letter_lead + half, LETTER_GAP + half
-            )
+            # The placed start is where moves() centres the move onto the line.
+            lines = timing.placed_by_letters(lines, given, style.letter_lead, LETTER_GAP)
         self.lines, self.song, self.style = lines, song, style
         self.g = g = geometry(style)
         stamped = stamp(song.art)

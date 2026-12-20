@@ -35,12 +35,11 @@ def test_off_keeps_the_lines_on_their_starts(song):
 def test_each_line_moves_on_a_lead_before_its_first_letter_after_the_last_before(song):
     p = render.Painter(LINES, song, render.Style(drift=False, letter_lead=0.2))
     starts = [s for s, _ in p.lines]
-    half = render.SCROLL / 2  # a move is centred on its line's start
-    assert starts[0] == pytest.approx(3.4 - 0.2 - half)
+    assert starts[0] == pytest.approx(3.4 - 0.2)
     # 6.45 - 0.2 would move it on while the line before is still lit: after its last letter instead.
-    assert starts[1] == pytest.approx(6.4 + render.LETTER_GAP + half)
+    assert starts[1] == pytest.approx(6.4 + render.LETTER_GAP)
     assert starts[2] == 8.0, "an empty entry keeps its start"
-    assert starts[3] == pytest.approx(13.9 - 0.2 - half)
+    assert starts[3] == pytest.approx(13.9 - 0.2)
 
 
 def test_letter_times_are_found_on_the_videos_clock(song):
@@ -66,15 +65,14 @@ def test_interlude_bars_still_wait_for_the_next_first_letter(song):
     assert gap.end <= 13.9 - interlude.GAP_CLEAR + 1e-9
 
 
-def test_on_16_9_the_band_leaves_after_the_last_letter_and_arrives_before_the_first(song):
+def test_on_16_9_each_move_is_centred_on_the_placed_start(song):
     p = render.Painter(LINES, song, render.Style(drift=False, letter_lead=0.2))
     moved = render.moves(tuple(s for s, _ in p.lines))
-    start, length = moved[1]
-    assert start >= FIRST[-1] + render.LETTER_GAP - 1e-9, (
-        "the band stays until the last letter is sung"
+    centres = [start + length / 2 for start, length in moved]
+    assert centres[0] == pytest.approx(FIRST[0] - 0.2), (
+        "centred letter_lead before the first letter"
     )
-    for k, first in ((0, FIRST[0]), (3, LAST[0])):
-        start, length = moved[k]
-        assert start + length <= first - 0.2 + 1e-9, (
-            "on the line letter_lead before its first letter"
-        )
+    assert centres[1] == pytest.approx(FIRST[-1] + render.LETTER_GAP), (
+        "never centred sooner than the gap after the line before's last letter"
+    )
+    assert centres[3] == pytest.approx(LAST[0] - 0.2)
