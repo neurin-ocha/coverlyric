@@ -101,3 +101,37 @@ def test_a_file_that_is_not_a_picture_is_refused(capsys, folder, tmp_path):
     text.write_text("no picture", encoding="utf-8")
     code, _ = run(capsys, "project", "set", str(folder), f"title_top={text}")
     assert code == 2 and not list(folder.glob("title-top.*"))
+
+
+def test_a_card_saved_again_under_the_same_name_is_drawn_anew(demo, tmp_path):
+    path = card(tmp_path / "title.png")
+    song = replace(demo, title_image=str(path))
+    style = render.Style(title_colours="own")
+    first = np.asarray(render.opening_panel(song, style)).copy()
+    img = Image.new("RGBA", (600, 300), (20, 120, 40, 255))
+    img.save(path)
+    render.forget_art()  # what the page does after an upload
+    again = np.asarray(render.opening_panel(song, style))
+    assert not np.array_equal(first, again)
+
+
+def test_a_very_wide_top_lettering_fits_the_title_area_and_is_cut_to_its_ink(demo, tmp_path):
+    wide = Image.new("RGBA", (1600, 120), (0, 0, 0, 0))
+    wide.paste(Image.new("RGBA", (1200, 60), (*RED, 255)), (200, 30))
+    path = tmp_path / "wide.png"
+    wide.save(path)
+    style = render.Style()
+    img = np.asarray(render.background(replace(demo, title_top=str(path)), style).convert("RGB"))
+    typed = np.asarray(render.background(demo, style).convert("RGB"))
+    cx, top, s = render.geometry(style).title
+    cols = np.flatnonzero(
+        (
+            img[top : top + round(render.TITLE_BOX * s)]
+            != typed[top : top + round(render.TITLE_BOX * s)]
+        ).any(axis=(0, 2))
+    )
+    assert cols.size and cols[-1] - cols[0] <= render.TOP_WIDTH * s + 2
+    rows = np.flatnonzero((img[:, cx] == RED).all(axis=1))
+    assert rows.size and rows[-1] - rows[0] + 1 >= round(render.TOP_HEIGHT * s * 0.2), (
+        "cut to its ink first"
+    )

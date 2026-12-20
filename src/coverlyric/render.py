@@ -79,8 +79,9 @@ LETTER_GAP = 0.07  # letter_lead: seconds after the line before's last letter a 
 SUNG_UNITS = ("letter", "word", "band")
 UNSUNG, FILL, FILL_MIN, SPREAD = 115, 0.28, 0.06, 0.3
 TITLE_Y, ARTIST_Y, TITLE_BOX = 100, 162, 240
-# title_top: the lettering TOP_HEIGHT px high (at 1080), its bottom TOP_GAP px above the artist line.
-TOP_HEIGHT, TOP_GAP = 104, 26
+# title_top: the lettering TOP_HEIGHT px high (at 1080), its bottom TOP_GAP px above the artist line,
+# and no wider than TOP_WIDTH (the title's area), smaller if it must be.
+TOP_HEIGHT, TOP_GAP, TOP_WIDTH = 104, 26, 1200
 CARD_HEIGHT = 0.5  # title_colours=own: the card's height at most, as a share of the panel's
 INTRO_FADE = 0.8  # seconds the opening title card takes to fade into the song's frame
 # In a long intro the title and the artist show in the lyric panel and go before the lines come in:
@@ -877,6 +878,8 @@ def background(song: Song, style: Style, art_stamp: float = 0.0) -> Image.Image:
     text = Image.new("RGBA", (W * SS, box * SS), (0, 0, 0, 0))
     d = ImageDraw.Draw(text)
     lettering = own_picture(song.title_top) if song.title_top else None
+    if lettering is not None and not lettering.getchannel("A").getbbox():
+        lettering = None  # nothing drawn in it: the typed title stays
     if lettering is None:
         lettered(
             d,
@@ -899,10 +902,10 @@ def background(song: Song, style: Style, art_stamp: float = 0.0) -> Image.Image:
         )
     place(bg, text.resize((W, box), Image.LANCZOS), cx - W // 2, top)
     if lettering is not None:
-        h = round(TOP_HEIGHT * s)
-        lettering = lettering.resize(
-            (max(1, round(lettering.width * h / lettering.height)), h), Image.LANCZOS
-        )
+        lettering = lettering.crop(lettering.getchannel("A").getbbox())
+        fit = min(TOP_HEIGHT * s / lettering.height, TOP_WIDTH * s / lettering.width)
+        h = max(1, round(lettering.height * fit))
+        lettering = lettering.resize((max(1, round(lettering.width * fit)), h), Image.LANCZOS)
         bottom = top + (ARTIST_Y - TOP_GAP) * s
         place(bg, lettering, round(cx - lettering.width / 2), round(bottom - h))
     return Image.alpha_composite(bg, panel_layer(g, style))
@@ -1482,7 +1485,7 @@ def progress_bar(t: float, song: Song, style: Style) -> Image.Image:
 
 def forget_art() -> None:
     """Drop every cached layer made from the cover, after a new cover is saved under the same name."""
-    for cached in (square, backdrop, cover_colour, scene, round_album):
+    for cached in (square, backdrop, cover_colour, scene, round_album, opening_panel, intro_card):
         cached.cache_clear()
     from . import player
 
