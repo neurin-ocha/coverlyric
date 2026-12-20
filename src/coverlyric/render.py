@@ -79,6 +79,9 @@ LETTER_GAP = 0.07  # letter_lead: seconds after the line before's last letter a 
 SUNG_UNITS = ("letter", "word", "band")
 UNSUNG, FILL, FILL_MIN, SPREAD = 115, 0.28, 0.06, 0.3
 TITLE_Y, ARTIST_Y, TITLE_BOX = 100, 162, 240
+# title_top: the lettering TOP_HEIGHT px high (at 1080), its bottom TOP_GAP px above the artist line.
+TOP_HEIGHT, TOP_GAP = 104, 26
+CARD_HEIGHT = 0.5  # title_colours=own: the card's height at most, as a share of the panel's
 INTRO_FADE = 0.8  # seconds the opening title card takes to fade into the song's frame
 # In a long intro the title and the artist show in the lyric panel and go before the lines come in:
 # in and out over these seconds of a 16 s intro, stretched in proportion for a longer or shorter one.
@@ -194,6 +197,9 @@ class Style:
     # Upright disc: the song's title_image drawn this many px high above the disc, light on the
     # backdrop, in place of the title text; 0 keeps the text.
     title_image_px: int = 0
+    # 16:9 title card from the song's title_image: ink, its darkness drawn in the lyric colour under
+    # the typed artist; own, the picture as it is (its own colours, the artist in it) as the card.
+    title_colours: str = "ink"
     artist_font: str = ""  # upright disc: the artist line's font; empty is the style's font
     scrim: float = 0.0  # upright: 0 to 1, a soft dark field under the line sung and the next one
     # 0 to 1: how much dimmer the lines still to come are than today, so a song whose fun is in its
@@ -261,6 +267,7 @@ class Song:
     letters: tuple[tuple[float, str, tuple[float, ...]], ...] = ()
     album: str = ""  # the player look's line under the title, after the artist
     title_image: str = ""  # the title as lettered by hand (dark ink), for the opening panel
+    title_top: str = ""  # 16:9: lettering in its own colours in place of the typed title at the top
     released: str = ""  # the player look's badge on the cover, as typed (2026.06.23); empty: none
 
 
@@ -869,15 +876,17 @@ def background(song: Song, style: Style, art_stamp: float = 0.0) -> Image.Image:
     box = round(TITLE_BOX * s)
     text = Image.new("RGBA", (W * SS, box * SS), (0, 0, 0, 0))
     d = ImageDraw.Draw(text)
-    lettered(
-        d,
-        (W * SS / 2, TITLE_Y * s * SS),
-        song.title,
-        font(face, 58 * s * SS, 600),
-        255,
-        style,
-        0.06,
-    )
+    lettering = own_picture(song.title_top) if song.title_top else None
+    if lettering is None:
+        lettered(
+            d,
+            (W * SS / 2, TITLE_Y * s * SS),
+            song.title,
+            font(face, 58 * s * SS, 600),
+            255,
+            style,
+            0.06,
+        )
     if song.artist:
         lettered(
             d,
@@ -889,7 +898,23 @@ def background(song: Song, style: Style, art_stamp: float = 0.0) -> Image.Image:
             0.18,
         )
     place(bg, text.resize((W, box), Image.LANCZOS), cx - W // 2, top)
+    if lettering is not None:
+        h = round(TOP_HEIGHT * s)
+        lettering = lettering.resize(
+            (max(1, round(lettering.width * h / lettering.height)), h), Image.LANCZOS
+        )
+        bottom = top + (ARTIST_Y - TOP_GAP) * s
+        place(bg, lettering, round(cx - lettering.width / 2), round(bottom - h))
     return Image.alpha_composite(bg, panel_layer(g, style))
+
+
+def own_picture(path: str) -> Image.Image | None:
+    """The picture at `path` as RGBA, in its own colours; None when it cannot be read."""
+    try:
+        with Image.open(path) as picture:
+            return picture.convert("RGBA")
+    except (OSError, SyntaxError, Image.DecompressionBombError):
+        return None
 
 
 @lru_cache(maxsize=2)
@@ -976,6 +1001,19 @@ def opening_panel(song: Song, style: Style) -> Image.Image:
     """The title and the artist large in the lyric panel, for a long intro."""
     g = geometry(style)
     k = style.panel_scale
+    if style.title_colours == "own" and song.title_image:
+        card = own_picture(song.title_image)
+        if card is not None:
+            pw, ph = g.panel[2] - g.panel[0], g.panel[3] - g.panel[1]
+            fit = min(CARD_HEIGHT * ph / card.height, (pw - 2 * 48 * k) / card.width)
+            card = card.resize(
+                (max(1, round(card.width * fit)), max(1, round(card.height * fit))), Image.LANCZOS
+            )
+            layer = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
+            layer.alpha_composite(
+                card, (round((pw - card.width) / 2), round((ph - card.height) / 2))
+            )
+            return layer
     face = fonts.resolve(style.font)
     pw, ph = (g.panel[2] - g.panel[0]) * SS, (g.panel[3] - g.panel[1]) * SS
     layer = Image.new("RGBA", (pw, ph), (0, 0, 0, 0))
