@@ -254,7 +254,7 @@ def align(
     nxt = [t for t, text in lines if t is not None and t > picked[-1][1]]
     stop = (min(nxt) if nxt else end) + AROUND
     if stem:
-        voice, rate = media.samples(stem, RATE, 1, begin, stop - begin)[:, 0], RATE
+        voice, rate = media.samples(stem, RATE, 1, begin, stop - begin)[:, 0].copy(), RATE
     else:
         note("separating the vocals")
         voice, rate = vocals(path, begin, stop - begin)

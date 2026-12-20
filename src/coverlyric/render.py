@@ -217,7 +217,8 @@ class Style:
     def from_dict(cls, data: dict) -> Style:
         names = {f.name for f in fields(cls)}
         if unknown := sorted(set(data) - names):
-            # A key from a newer coverlyric or a typo would otherwise vanish without a word.
+            # A key from a newer coverlyric, one an older version dropped, or a typo would otherwise
+            # vanish without a word.
             warnings.warn(f"unknown style keys ignored: {', '.join(unknown)}", stacklevel=2)
         kept = {}
         for key, value in data.items():
