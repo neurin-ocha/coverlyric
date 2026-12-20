@@ -89,3 +89,18 @@ def test_a_worn_cd_changes_only_the_cd(project):
     assert len(changed)
     far = np.hypot(changed[:, 1] - g.disc_x, changed[:, 0] - cy).max()
     assert far <= g.disc_r + 2
+
+
+def test_the_effects_hear_silence_in_the_tail_not_the_songs_start(project):
+    style = replace(project.style, layout="case", drift=False, disc_glow=1.0, tail=3.0)
+    lines, song = render.padded(project.preview_lines(), project.song(), style)
+    p = render.Painter(lines, song, style, shared=None)
+    last = round(song.duration * render.rate(style)) - 1
+    assert p.fx.level(last) < 0.05, "the tail is silent"
+
+
+def test_no_shared_turns_are_made_when_the_effects_draw_the_cd(project):
+    style = replace(project.style, layout="case", spin=4.0)
+    assert render.turn_set(style) is not None
+    for keys in ({"disc_glow": 0.5}, {"disc_shake": 0.5}, {"backdrop_lift": 0.5}):
+        assert render.turn_set(replace(style, **keys)) is None, keys

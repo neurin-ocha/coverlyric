@@ -181,8 +181,8 @@ class Style:
     highlight: str = "line"
     upright_look: str = "cover"  # upright: cover, or disc for the turning CD behind the lyrics
     disc_wear: str = "none"  # the CD (upright disc, 16:9 with the CD): none, or worn: peeled paint
-    # Upright disc, 0 (off) to 1, following the part's sound (discfx.py): the cover's colours
-    # glowing behind the CD, a rainbow sheen over its print, and the CD tipping on the beat.
+    # The CD (upright disc, 16:9 case with its CD and no tilt), 0 (off) to 1, following the sound
+    # (discfx.py): the cover's colours glowing behind it, a rainbow sheen, it tipping on the beat.
     disc_glow: float = 0.0
     disc_rainbow: float = 0.0
     disc_shake: float = 0.0
@@ -1525,6 +1525,9 @@ def turn_set(style: Style) -> tuple[tuple[int, int, int, int], int] | None:
     turn is a whole number of frames and its pictures fit in TURNS_MB."""
     if is_upright(style) or style.layout != "case" or not style.show_cd or style.spin <= 0:
         return None
+    lit = max(style.disc_glow, style.disc_rainbow, style.disc_shake, style.backdrop_lift) > 0
+    if lit and not tilt_of(style):
+        return None  # the effects draw the CD on every frame
     period = style.spin * rate(style)
     if abs(period - round(period)) > 1e-6:
         return None
@@ -1665,12 +1668,15 @@ class Painter:
         if not (discfx.wanted(style) or style.backdrop_lift > 0):
             return
         sound = media.samples(song.audio, discfx.RATE)[:, 0]
-        if song.lead:
-            sound = np.concatenate([np.zeros(round(song.lead * discfx.RATE), np.float32), sound])
+        # On the video's clock: silence for its lead and its tail, so nothing wraps to the start.
+        before, after = round(song.lead * discfx.RATE), round(song.tail * discfx.RATE)
+        if before or after:
+            sound = np.pad(sound, (before, after))
         if style.backdrop_lift > 0:
             dim = replace(style, dim=max(0.0, style.dim * 0.4))
             self.lifted = scene(song, dim, stamped)[0]
             self.loud = discfx.loudness(sound, discfx.RATE, False)
+            self.loud_rate = discfx.LEVELS
         if discfx.wanted(style):
             g = self.g
             by = discfx.scale(sound, discfx.RATE) if style.disc_shake > 0 else (1.0, 1.0)
@@ -1750,7 +1756,8 @@ class Painter:
             )
             disc = None  # drawn
         elif self.lifted is not None and disc is not None:
-            level = float(self.loud[min(len(self.loud) - 1, int(disc[2] / rate(self.style) * 20))])
+            at = int(disc[2] / rate(self.style) * self.loud_rate)
+            level = float(self.loud[min(len(self.loud) - 1, at)])
             img = Image.blend(self.bg, self.lifted, min(1.0, self.style.backdrop_lift) * level)
         else:
             img = self.bg.copy()
