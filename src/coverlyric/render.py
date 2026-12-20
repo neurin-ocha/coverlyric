@@ -9,6 +9,7 @@ the default style is the original look.
 
 from __future__ import annotations
 
+import bisect
 import colorsys
 import errno
 import math
@@ -70,9 +71,10 @@ EDGE = 70
 BAND_ALPHA = 165
 OUTLINE_WIDTH = 0.06  # of the font size
 SHADOW_DROP, SHADOW_ALPHA = 0.05, 0.7  # offset as a share of the font size, and strength
-# highlight=letter, word or band on the 16:9 looks: the line being sung starts grey, UNSUNG of 255,
-# and each letter fills to the lyric colour by the next later letter's time, over FILL_MIN to FILL
-# seconds. A line without letter times has them spread from its start, SPREAD seconds each at most.
+# highlight=letter, word or band on the 16:9 looks: the line being sung (from the start of the move
+# onto it) has its letters grey, UNSUNG of 255 once it sits in the band, and each fills to the lyric
+# colour by the next later letter's time, over FILL_MIN to FILL seconds. A line without letter times
+# has them spread from its start, SPREAD seconds each at most.
 SUNG_UNITS = ("letter", "word", "band")
 UNSUNG, FILL, FILL_MIN, SPREAD = 115, 0.28, 0.06, 0.3
 TITLE_Y, ARTIST_Y, TITLE_BOX = 100, 162, 240
@@ -631,12 +633,15 @@ def lettered_each(
 
 
 def sung_times(text: str, times: tuple[float, ...], start: float, unit: str) -> tuple[float, ...]:
-    """The letter times of a line as `unit` lights it: letter keeps them, word gives every letter of a
-    space-delimited word its first letter's time, band gives them all the line's start."""
+    """The letter times of a line as `unit` lights it: letter keeps them but gives a word in Latin
+    letters its first letter's time, as the upright video does (tall.by_word); word gives every letter
+    of a space-delimited word its first letter's time; band gives them all the line's start."""
     if unit == "band":
         return (start,) * len(times)
     if unit != "word":
-        return times
+        from . import tall
+
+        return tuple(tall.by_word(text, times))
     out, j = list(times), 0
     for word in text.split():
         for i in range(j, min(j + len(word), len(out))):
@@ -664,26 +669,40 @@ def letter_fills(t: float, times: tuple[float, ...], end: float) -> tuple[int, .
     return tuple(out)
 
 
-def sung_lines(
-    lines: tuple[tuple[float, str], ...], song: Song, style: Style
-) -> tuple[tuple[tuple[float, ...], float] | None, ...] | None:
-    """For highlight=letter, word or band: each line's letter times as lit, on the video's clock,
-    and the time its last letter must be full by (the next line's start); None for an empty entry.
-    None for any other highlight."""
-    if style.highlight not in SUNG_UNITS:
-        return None
+def given_times(
+    lines: tuple[tuple[float, str], ...], song: Song
+) -> tuple[tuple[float, ...] | None, ...]:
+    """Each line's letter times on the video's clock (the lines' own, padded), None where it has none.
+    The letter times are on the song's clock."""
     lead = song.lead
     given = {
         (round(s + lead, 3), text): tuple(x + lead for x in times)
         for s, text, times in song.letters
+        if times
     }
+    return tuple(given.get((round(s, 3), text)) if text else None for s, text in lines)
+
+
+def sung_lines(
+    lines: tuple[tuple[float, str], ...],
+    song: Song,
+    style: Style,
+    given: tuple[tuple[float, ...] | None, ...] | None = None,
+) -> tuple[tuple[tuple[float, ...], float] | None, ...] | None:
+    """For highlight=letter, word or band: each line's letter times as lit, on the video's clock,
+    and the time its last letter must be full by (the next line's start); None for an empty entry.
+    `given` is each line's letter times (given_times), for lines that no longer start where they
+    were set. None for any other highlight."""
+    if style.highlight not in SUNG_UNITS:
+        return None
+    given = given_times(lines, song) if given is None else given
     out: list[tuple[tuple[float, ...], float] | None] = []
     for k, (start, text) in enumerate(lines):
         if not text:
             out.append(None)
             continue
         end = next((s for s, x in lines[k + 1 :] if x), start + 4)
-        times = given.get((round(start, 3), text)) or spread_times(start, end, text)
+        times = given[k] or spread_times(start, end, text)
         out.append((sung_times(text, times, start, style.highlight), end))
     return tuple(out)
 
@@ -1369,7 +1388,9 @@ def panel_at(
                 lettered(d, (pw / 2, at), part, f, alpha, style)
                 continue
             count = sum(not ch.isspace() for ch in part)
-            alphas = tuple(int(a * edge) for a in fills[j : j + count])
+            # Grey only as far as the line sits in the band: no jump as the move onto it starts, and
+            # a sung letter (255) is drawn as highlight=line draws it.
+            alphas = tuple(int(alpha * (1 - near * (1 - a / 255))) for a in fills[j : j + count])
             j += count
             lettered_each(d, (pw / 2, at), part, f, alphas + (0,) * (count - len(alphas)), style)
     # Averaging each 2x2 block takes 8 ms where LANCZOS took 37 ms, and this runs on every frame of a
@@ -1557,7 +1578,8 @@ class Painter:
         self.outro = outro_start(lines, song, style)
         self.gap_bars = bars_of(lines, song, style)
         self.opening = opening_panel(song, style) if self.steps or self.outro else None
-        self.sung = sung_lines(lines, song, style)
+        self.sung = sung_lines(lines, song, style, given_times(lines, song))
+        self.move_starts = tuple(m[0] for m in moves(tuple(s for s, _ in lines)))
         if shared and self.disc is not None and not tucked and (turning := turn_set(style)):
             self.turns = Turns(shared, *turning)
             # Outside the CD's box a turning frame is the background and the case, always.
@@ -1596,7 +1618,8 @@ class Painter:
         bars = self.gap_bars.state(t) if self.gap_bars else None
         lit = None
         if self.sung:
-            now = max((k for k, (s, x) in enumerate(self.lines) if x and s <= t), default=-1)
+            # The line the band is moving onto or sits on; an empty entry ends the line before.
+            now = bisect.bisect_right(self.move_starts, t) - 1
             if now >= 0 and (sung := self.sung[now]):
                 lit = (now, letter_fills(t, *sung))
         return (
