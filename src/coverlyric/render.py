@@ -91,6 +91,9 @@ HOLD_FADE, HOLD_LEAST = 0.8, 2.0
 # At Style.outro_title the list fades out over LIST_FADE seconds, the panel stays empty for
 # Style.outro_gap, then the title card fades in over OUTRO_FADE: overlapping, the two read as clutter.
 LIST_FADE, OUTRO_FADE = 1.0, 1.5
+# interlude_edges: the intro's look comes in EDGE_FROM seconds after the first frame, as the opening
+# settles, and the end's is gone EDGE_TO seconds before the last, so the video ends on a still panel.
+EDGE_FROM, EDGE_TO = 0.6, 0.3
 # The light that drifts over the frame: its peak in levels of 255, its size, and how slowly it goes
 # round (seconds across and down; unequal, so the path does not repeat within a song).
 LIGHT_PEAK, LIGHT_SIGMA, LIGHT_PERIODS = 16, 380, (53.0, 71.0)
@@ -152,9 +155,8 @@ class Style:
     # Seconds into the song when the lyric list gives way to the title card, held to the end; 0: never.
     outro_title: float = 0.0
     outro_gap: float = 0.5  # seconds of empty panel between the list gone and the title coming
-    outro_fade: float = (
-        1.5  # seconds the title card takes to come in (and, with outro_keep, the list to go)
-    )
+    # Seconds the title card takes to come in (and, with outro_keep, the list to go).
+    outro_fade: float = 1.5
     # outro_keep: the list stays through the outro (with the interlude look on its empty last line)
     # and is gone outro_gap before outro_title, when the title card starts to come in.
     outro_keep: bool = False
@@ -163,8 +165,8 @@ class Style:
     # band's place (interlude.py): "bars", "ridges" or "brush"; "none" leaves the panel empty.
     interlude: str = "none"
     interlude_ink: str = "band"  # ridges and brush: band (the band colour) or black
-    # The interlude look also over the intro until the list rises (no title in the panel then), and
-    # with no outro_title after the last line to the end.
+    # The interlude look also over the intro until the list rises (no title in the panel then, when
+    # the intro is long enough for it), and with no outro_title after an empty last line to the end.
     interlude_edges: bool = False
     band_quick: bool = False  # 16:9 case and disc: no band once half way onto an empty line
     lead: float = 0.0  # seconds of silence before the song starts
@@ -942,11 +944,9 @@ def opening_steps(
 ) -> tuple[tuple[float, float], ...] | None:
     """When the title comes in and goes in a long intro, or None: no opening, the full-frame card of
     style.intro instead, or an intro shorter than OPENING_LEAST (with style.opening_hold, a rise for
-    the first line sooner than HOLD_LEAST)."""
+    the first line sooner than style.opening_hold_least)."""
     if not (style.opening and style.intro <= 0 and lines and lines[0][1]):
         return None
-    if style.interlude_edges and style.interlude in interlude.LOOKS:
-        return None  # the intro has the interlude look instead
     first = lines[0][0]
     if style.opening_hold:
         start, length = moves(tuple(s for s, _ in lines))[0]
@@ -1605,9 +1605,11 @@ class Painter:
         self.bg = bg
         self.intro = intro_end(lines, style)
         self.card = intro_card(song, style, stamped) if self.intro > 0 else None
-        self.steps = opening_steps(lines, style)
         self.outro = outro_start(lines, song, style)
         self.gap_bars = bars_of(lines, song, style, given)
+        intro_bars = self.gap_bars is not None and self.gap_bars.gaps[0].start < lines[0][0]
+        # The intro has the interlude look or the title in the panel, never both, and never neither.
+        self.steps = None if intro_bars else opening_steps(lines, style)
         self.opening = opening_panel(song, style) if self.steps or self.outro else None
         self.sung = sung_lines(lines, song, style, given)
         self.move_starts = tuple(m[0] for m in moves(tuple(s for s, _ in lines)))
@@ -1776,15 +1778,17 @@ def bars_of(
     letters = {k: times[0] for k, times in enumerate(given) if times}
     outro = outro_start(lines, song, style)
     if outro is None:
-        end = song.duration - 0.3 if style.interlude_edges else None
+        end = song.duration - EDGE_TO if style.interlude_edges else None
     else:
         end = outro - style.outro_gap if style.outro_keep else outro + interlude.EASE_OUT
     placed = moves(tuple(s for s, _ in lines))
     found = interlude.gaps(lines, placed, letters, end)
     if style.interlude_edges and lines[0][1]:
-        # The intro: from the first frames until the list starts rising onto the first line.
+        # The intro: from EDGE_FROM until the list starts rising onto the first line.
         first = letters.get(0, lines[0][0])
-        intro = interlude.Gap(0.6, min(first - interlude.GAP_CLEAR, sum(placed[0]) - ENTER), first)
+        intro = interlude.Gap(
+            EDGE_FROM, min(first - interlude.GAP_CLEAR, sum(placed[0]) - ENTER), first
+        )
         if intro.end - interlude.EASE_OUT - (intro.start + interlude.EASE_IN) >= interlude.MIN_SHOW:
             found = (intro, *found)
     return interlude.Bars(found, song.audio, lead, rate(style), style.interlude) if found else None

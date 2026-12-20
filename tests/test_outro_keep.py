@@ -2,6 +2,7 @@
 title card's fade (outro_fade), a held title for a short intro (opening_hold_least) and the interlude
 look over the intro and after the last line (interlude_edges). Off, nothing changes."""
 
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -55,9 +56,19 @@ def test_edges_put_the_look_over_the_intro_and_after_the_last_line(song):
     style = render.Style(interlude="bars", interlude_edges=True)
     gaps = render.bars_of(LINES, song, style).gaps
     start, length = render.moves((5.0, 8.0, 10.0))[0]
-    assert gaps[0].start == 0.6 and gaps[0].end == pytest.approx(
+    assert gaps[0].start == render.EDGE_FROM and gaps[0].end == pytest.approx(
         min(5.0 - interlude.GAP_CLEAR, start + length - render.ENTER)
     )
-    assert gaps[-1].end == pytest.approx(song.duration - 0.3)
-    assert render.opening_steps(LINES, style) is None, "no title in the panel under the bars"
+    assert gaps[-1].end == pytest.approx(song.duration - render.EDGE_TO)
+    p = render.Painter(LINES, song, replace(style, drift=False))
+    assert p.steps is None, "no title in the panel under the bars"
     assert render.bars_of(LINES, song, render.Style(interlude="bars")) is None
+
+
+def test_an_intro_too_short_for_bars_keeps_its_held_title(song):
+    style = render.Style(
+        drift=False, interlude="bars", interlude_edges=True, opening_hold=True, opening_hold_least=0
+    )
+    p = render.Painter(EARLY, song, style)
+    assert not (p.gap_bars and p.gap_bars.gaps and p.gap_bars.gaps[0].start < EARLY[0][0])
+    assert p.state(0.5)[5] == 1.0, "no bars in so short an intro: the title shows"
