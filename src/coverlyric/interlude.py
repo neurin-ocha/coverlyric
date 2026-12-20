@@ -38,7 +38,6 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
 LOOKS = ("bars", "ridges", "brush")
-INKS = ("band", "black")
 EASE_IN, EASE_OUT = 0.5, 0.5  # seconds
 GAP_CLEAR = 0.3  # seconds between the bars being gone and the next line's first letter
 MIN_SHOW = 1.0  # seconds of full bars a gap must leave

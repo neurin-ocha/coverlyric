@@ -25,6 +25,7 @@ LATE = 0.6  # seconds after its line's start a first letter is taken as wrongly 
 BUNCHED = 0.05  # seconds a letter, at least, that a line's letters spread over
 AROUND = 5.0  # seconds of song kept on each side of the part, so the separation hears the context
 SEPARATOR = "htdemucs"
+RATE = 16000  # MMS_FA's sample rate, at which a given stem is read
 MODULES = ("torch", "torchaudio", "demucs", "uroman", "librosa")
 MODEL_FILES = ("model.pt", "955717e8-8726e21a.th")  # MMS_FA, htdemucs; in torch's hub checkpoints
 INSTALL = "uv run --isolated --python 3.13 --extra align coverlyric"
@@ -232,9 +233,15 @@ def word_starts(voice: np.ndarray, rate: int, words: list[str]) -> list[float]:
 
 
 def align(
-    path: str, lines: list[tuple[float | None, str]], start: float, end: float, note=print
+    path: str,
+    lines: list[tuple[float | None, str]],
+    start: float,
+    end: float,
+    note=print,
+    stem: str | None = None,
 ) -> list[dict]:
-    """Letter times of the lines sung from `start` to `end` in the song at `path`."""
+    """Letter times of the lines sung from `start` to `end` in the song at `path`. `stem` is a vocal
+    track of the whole song, if there is one; else the vocals are separated here."""
     import uroman
 
     picked = chosen(lines, start, end)
@@ -246,8 +253,11 @@ def align(
     begin = max(0.0, picked[0][1] - AROUND)
     nxt = [t for t, text in lines if t is not None and t > picked[-1][1]]
     stop = (min(nxt) if nxt else end) + AROUND
-    note("separating the vocals")
-    voice, rate = vocals(path, begin, stop - begin)
+    if stem:
+        voice, rate = media.samples(stem, RATE, 1, begin, stop - begin)[:, 0], RATE
+    else:
+        note("separating the vocals")
+        voice, rate = vocals(path, begin, stop - begin)
     note("placing the letters")
     starts = [begin + s for s in word_starts(voice, rate, words)]
     timed = sorted(t for t, _ in lines if t is not None)

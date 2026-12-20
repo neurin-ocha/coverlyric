@@ -80,6 +80,8 @@ uv run coverlyric project set songs/demo lead=1 tail=2 height=720 fps=30 fade=on
 
 `lead` and `tail` are seconds of silence before and after the song in the video; the lyric times in
 the project stay song times. An unknown key fails with exit 2 and lists the keys.
+A `project.json` written by hand or by a newer coverlyric may hold style keys this version does not
+know: they are dropped on load, with a warning on stderr that names them.
 
 ## Join a Short kept as its own project
 

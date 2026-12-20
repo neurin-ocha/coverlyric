@@ -5,6 +5,7 @@ import json
 import sys
 import types
 
+import numpy as np
 import pytest
 
 from coverlyric import align, cli, media
@@ -83,6 +84,59 @@ def test_align_places_letters_on_the_separated_vocals(monkeypatch):
     assert any("1.2 GB" in n for n in notes), "the first run says it downloads"
 
 
+def test_a_given_stem_is_read_instead_of_separating(monkeypatch):
+    seen = {}
+
+    def samples(path, rate, channels, start, length):
+        seen["stem"] = (path, rate, channels, start, length)
+        return np.zeros((10, 1), dtype=np.float32)
+
+    def vocals(path, start, length):
+        raise AssertionError("separated although a stem was given")
+
+    def word_starts(voice, rate, words):
+        seen["rate"] = rate
+        return [5.5 + 0.3 * k for k in range(len(words))]
+
+    monkeypatch.setitem(
+        sys.modules,
+        "uroman",
+        types.SimpleNamespace(Uroman=lambda: types.SimpleNamespace(romanize_string=romanise)),
+    )
+    monkeypatch.setattr(align, "downloads", lambda: False)
+    monkeypatch.setattr(media, "samples", samples)
+    monkeypatch.setattr(align, "vocals", vocals)
+    monkeypatch.setattr(align, "word_starts", word_starts)
+    lines = [(2.0, "가나"), (12.0, "다"), (30.0, "라")]
+    got = align.align("song.wav", lines, 10.0, 20.0, note=lambda _: None, stem="voc.wav")
+    length = 30.0 - 12.0 + 2 * align.AROUND
+    assert seen["stem"] == ("voc.wav", align.RATE, 1, 12.0 - align.AROUND, length)
+    assert seen["rate"] == align.RATE
+    assert got == [{"n": 2, "text": "다", "times": [round(7.0 + 5.5 - align.LEAD, 3)]}]
+
+
+def test_the_command_passes_the_stem_and_refuses_a_missing_one(tmp_path, monkeypatch):
+    folder = tmp_path / "p"
+    folder.mkdir()
+    data = {"audio": "song.wav", "duration": 60.0, "lines": [[2.0, "가나"], [12.0, "다"]]}
+    (folder / "project.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    monkeypatch.setattr(media, "duration", lambda path: 60.0)
+    monkeypatch.setattr(align, "missing", lambda names=(): None)
+    asked = {}
+
+    def fake(path, lines, start, end, note=print, stem=None):
+        asked["stem"] = stem
+        return [{"n": 2, "text": "다", "times": [12.1]}]
+
+    monkeypatch.setattr(align, "align", fake)
+    stem = tmp_path / "voc.wav"
+    assert cli.main(parse(["align", str(folder), "--stem", str(stem)])) == 2
+    assert "stem" not in asked, "a missing stem stops before aligning"
+    stem.write_bytes(b"")
+    assert cli.main(parse(["align", str(folder), "--stem", str(stem)])) == 0
+    assert asked["stem"] == str(stem)
+
+
 def test_a_part_without_lines_is_refused(monkeypatch):
     monkeypatch.setitem(sys.modules, "uroman", types.SimpleNamespace(Uroman=lambda: None))
     with pytest.raises(ValueError, match="no timed line"):
@@ -116,13 +170,14 @@ def test_the_command_saves_letters_into_the_project(tmp_path, monkeypatch, capsy
     monkeypatch.setattr(align, "missing", lambda names=(): None)
     asked = {}
 
-    def fake(path, lines, start, end, note=print):
-        asked["span"] = (start, end)
+    def fake(path, lines, start, end, note=print, stem=None):
+        asked["span"], asked["stem"] = (start, end), stem
         return [{"n": 2, "text": "다", "times": [12.1]}]
 
     monkeypatch.setattr(align, "align", fake)
     assert cli.main(parse(["align", str(folder), "--json"])) == 0
     assert asked["span"] == (10.0, 20.0), "an upright project aligns its part"
+    assert asked["stem"] is None
     saved = json.loads((folder / "project.json").read_text(encoding="utf-8"))["letters"]
     assert [e["n"] for e in saved] == [1, 2]
     assert json.loads(capsys.readouterr().out.splitlines()[-1])["aligned"] == [2]
