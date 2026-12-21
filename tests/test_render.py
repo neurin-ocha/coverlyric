@@ -1,5 +1,6 @@
 import json
 import subprocess
+import warnings
 from pathlib import Path
 
 import pytest
@@ -22,10 +23,13 @@ def test_default_style_keeps_the_original_geometry():
     assert g.disc_x == 676  # the CD's hole sits just behind the cover
 
 
-def test_style_round_trip_ignores_unknown_keys():
-    style = render.Style.from_dict({"album_scale": "1.2", "bar": 1, "nope": 3})
+def test_style_round_trip_names_and_drops_unknown_keys():
+    with pytest.warns(UserWarning, match="unknown style keys ignored: nope, zap"):
+        style = render.Style.from_dict({"album_scale": "1.2", "bar": 1, "zap": 0, "nope": 3})
     assert style.album_scale == 1.2 and style.bar is True
-    assert render.Style.from_dict(style.to_dict()) == style
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert render.Style.from_dict(style.to_dict()) == style
 
 
 def test_moved_and_scaled_boxes():

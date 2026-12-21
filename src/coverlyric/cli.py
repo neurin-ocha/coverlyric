@@ -702,9 +702,12 @@ def make_video(
     return result
 
 
-def align_letters(project: Project, file: Path, start: str | None, end: str | None) -> dict:
+def align_letters(
+    project: Project, file: Path, start: str | None, end: str | None, stem: Path | None = None
+) -> dict:
     """Align the letters of the lines starting in the part (an upright project's clip, else the
-    whole song, unless --from and --to say) and save them into the project."""
+    whole song, unless --from and --to say) and save them into the project. `stem`, the song's
+    vocals alone, spares the separation."""
     from . import align
 
     if why := align.missing():
@@ -713,7 +716,11 @@ def align_letters(project: Project, file: Path, start: str | None, end: str | No
     first, last = tall.span(project.style, song) if render.is_upright(project.style) else (0, 0)
     first = seconds(start) if start else first
     last = seconds(end) if end else (last or song.duration)
-    found = align.align(song.audio, project.lines, first, last, note=say)
+    if stem and not stem.is_file():
+        raise Usage(f"no such stem: {stem}")
+    found = align.align(
+        song.audio, project.lines, first, last, note=say, stem=str(stem) if stem else None
+    )
     heard: list[tuple[float, str]] = []
     _, wrong = align.repaired(found, project.lines)
     if wrong and importlib.util.find_spec("faster_whisper"):
@@ -968,6 +975,7 @@ def add_commands(sub) -> None:
     al.add_argument("project", type=Path)
     al.add_argument("--from", dest="start", help="first line start, e.g. 1:35 (default: the part)")
     al.add_argument("--to", dest="end", help="last line start (default: the part's end)")
+    al.add_argument("--stem", type=Path, help="the song's vocals alone (default: separated here)")
 
     ch = sub.add_parser(
         "check",
@@ -1140,7 +1148,7 @@ def run(args: argparse.Namespace) -> dict:
         return {"from": found[0], "to": found[1], "applied": args.apply}
     if args.command == "align":
         project, file = load(args.project, getattr(args, "output", None))
-        return align_letters(project, file, args.start, args.end)
+        return align_letters(project, file, args.start, args.end, args.stem)
     if args.command == "check":
         project, file = load(args.project, getattr(args, "output", None))
         return check_starts(project, file, args.start, args.end, args.stem, args.write)

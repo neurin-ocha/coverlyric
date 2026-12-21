@@ -15,6 +15,7 @@ import math
 import subprocess
 import tempfile
 import time
+import warnings
 from collections import deque
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
@@ -215,6 +216,10 @@ class Style:
     @classmethod
     def from_dict(cls, data: dict) -> Style:
         names = {f.name for f in fields(cls)}
+        if unknown := sorted(set(data) - names):
+            # A key from a newer coverlyric, one an older version dropped, or a typo would otherwise
+            # vanish without a word.
+            warnings.warn(f"unknown style keys ignored: {', '.join(unknown)}", stacklevel=2)
         kept = {}
         for key, value in data.items():
             if key not in names:
@@ -651,7 +656,6 @@ def circle_mask(size: int, inner: float = 0.0, outer: float = 1.0) -> Image.Imag
     return mask.resize((size, size), Image.LANCZOS)
 
 
-TONES = ("none", "warm", "cool", "mono", "cover")
 # Channel mixes for the warm and cool tones, as the 12 numbers Image.convert takes (R, G, B rows).
 WARM = (1.08, 0.04, 0, 0, 0, 1.0, 0, 0, 0, 0, 0.86, 0)
 COOL = (0.88, 0, 0, 0, 0, 1.0, 0.02, 0, 0, 0.04, 1.1, 0)
