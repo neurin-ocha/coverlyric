@@ -185,6 +185,9 @@ class Style:
     title_image_px: int = 0
     artist_font: str = ""  # upright disc: the artist line's font; empty is the style's font
     scrim: float = 0.0  # upright: 0 to 1, a soft dark field under the line sung and the next one
+    # 0 to 1: how much dimmer the lines still to come are than today, so a song whose fun is in its
+    # next line does not give it away; the line sung and the lines sung keep their look.
+    ahead_dim: float = 0.0
     # Upright: how the line sung before leaves as the next one comes: "move" rises and fades with it;
     # "clean" scrolls up faster, is gone within 0.4 of the move and keeps its letters lit till then.
     line_change: str = "move"
@@ -1190,6 +1193,12 @@ def lyric_panel(t: float, lines: tuple[tuple[float, str], ...], style: Style) ->
     return panel_at(panel_position(t, lines, style), lines, style)
 
 
+def ahead(off: float, style: Style) -> float:
+    """How bright a line off rows below the one sung is, against today's look (ahead_dim): full on
+    the line sung and above it, dimming over the first row below."""
+    return 1.0 - style.ahead_dim * min(1.0, max(0.0, off))
+
+
 # Between two moves the list stands still for seconds and the panel is the same picture, so the
 # last few are kept; 840x720 RGBA is 2.4 MB each.
 @lru_cache(maxsize=4)
@@ -1230,7 +1239,7 @@ def panel_at(pos: float, lines: tuple[tuple[float, str], ...], style: Style) -> 
         y = mid + off * row * SS
         edge_px = EDGE * k_scale * SS
         edge = min(1.0, max(0.0, y / edge_px), max(0.0, (ph - y) / edge_px))
-        alpha = int((dim + (255 - dim) * near) * edge)
+        alpha = int((dim + (255 - dim) * near) * edge * ahead(off, style))
         if alpha <= 0:
             continue
         factor, rows = fit(text, face, now, room, row_px)

@@ -62,6 +62,7 @@ LETTER_POP, POP_IN = 1.3, 0.1
 DISC_SIDE = 860
 DISC_DIM = 0.4
 WEAR_SEED = 11
+NEXT_ALPHA = 0.6  # the next line under the line sung, before ahead_dim
 MIN_BLEND = 0.05  # a loop blend shorter than this is none
 # hook: the caption's px, weight and row pitch in em, and how much taller the top band gets; the
 # picture moves down by that much and the bottom band gives the room.
@@ -440,7 +441,9 @@ def layout(
         centre = below + gap + len(rows) * size * PITCH / 2
         nxt = block(lines[n][1], face, next_px, 500, 2, centre, fr)
         # It waits until the new line has nearly left its place.
-        nxt["alpha"] = 0.6 * (max(0.0, (p - 0.6) / 0.4) if rest else 1.0)
+        nxt["alpha"] = (
+            NEXT_ALPHA * (1 - style.ahead_dim) * (max(0.0, (p - 0.6) / 0.4) if rest else 1.0)
+        )
     if rest:
         if p < 1.0:
             # From the place it had as the next line to the middle, growing on the way.
@@ -454,7 +457,9 @@ def layout(
             now = block(lines[k][1], face, size, 700, MAX_ROWS, centre, fr, rest["rows"])
         else:
             now = rest
-        now["alpha"] = 0.6 + 0.4 * p
+        # From the next line's look, as it was when it waited below.
+        start_alpha = NEXT_ALPHA * (1 - style.ahead_dim)
+        now["alpha"] = start_alpha + (1 - start_alpha) * p
         bx0, by0, bx1, by1 = now["box"]
         now["band"] = (
             max(fr.margin, round(bx0 - pad_x)),
