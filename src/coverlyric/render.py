@@ -9,6 +9,7 @@ the default style is the original look.
 
 from __future__ import annotations
 
+import bisect
 import colorsys
 import errno
 import math
@@ -70,6 +71,12 @@ EDGE = 70
 BAND_ALPHA = 165
 OUTLINE_WIDTH = 0.06  # of the font size
 SHADOW_DROP, SHADOW_ALPHA = 0.05, 0.7  # offset as a share of the font size, and strength
+# highlight=letter, word or band on the 16:9 looks: the line being sung (from the start of the move
+# onto it) has its letters grey, UNSUNG of 255 once it sits in the band, and each fills to the lyric
+# colour by the next later letter's time, over FILL_MIN to FILL seconds. A line without letter times
+# has them spread from its start, SPREAD seconds each at most.
+SUNG_UNITS = ("letter", "word", "band")
+UNSUNG, FILL, FILL_MIN, SPREAD = 115, 0.28, 0.06, 0.3
 TITLE_Y, ARTIST_Y, TITLE_BOX = 100, 162, 240
 INTRO_FADE = 0.8  # seconds the opening title card takes to fade into the song's frame
 # In a long intro the title and the artist show in the lyric panel and go before the lines come in:
@@ -164,7 +171,9 @@ class Style:
     bars_top: str = ""  # a short text on the top band
     bars_bottom: str = ""
     bars_size: int = 48  # px of the band texts
-    highlight: str = "line"  # upright: line, or letter to light only the letter being sung
+    # line; upright: letter to light only the letter being sung; 16:9 case and disc: the line being
+    # sung fills letter by letter (letter), a word at a time (word) or all at once (band).
+    highlight: str = "line"
     upright_look: str = "cover"  # upright: cover, or disc for the turning CD behind the lyrics
     disc_wear: str = "none"  # upright disc: none, or worn for peeled paint and faint scratches
     # Upright disc, 0 (off) to 1, following the part's sound (discfx.py): the cover's colours
@@ -583,6 +592,119 @@ def lettered(
 def text_width(text: str, f: ImageFont.FreeTypeFont, tracking: float = TRACKING) -> float:
     """The width ``tracked`` draws ``text`` at."""
     return sum(f.getlength(ch) for ch in text) + f.size * tracking * max(0, len(text) - 1)
+
+
+def lettered_each(
+    draw: ImageDraw.ImageDraw,
+    centre: tuple[float, float],
+    text: str,
+    f: ImageFont.FreeTypeFont,
+    alphas: tuple[int, ...],
+    style: Style,
+) -> None:
+    """``lettered`` with an alpha of its own for each letter but spaces, in order. With every alpha
+    the same it draws what ``lettered`` draws: the shadows first, then the letters."""
+    ink, rim = hex_rgb(style.lyric_colour), hex_rgb(style.lyric_edge_colour)
+    gap = f.size * TRACKING
+    stroke = max(1, round(f.size * OUTLINE_WIDTH)) if style.lyric_edge == "outline" else 0
+
+    def each(dx: float, dy: float, colour: tuple, strength: float, outline: int) -> None:
+        x, k = centre[0] - text_width(text, f) / 2 + dx, 0
+        for ch in text:
+            a = 0
+            if not ch.isspace():
+                a = round(alphas[k] * strength) if strength < 1 else alphas[k]
+                k += 1
+            draw.text(
+                (x, centre[1] + dy),
+                ch,
+                font=f,
+                fill=(*colour, a),
+                anchor="lm",
+                stroke_width=outline,
+                stroke_fill=(*rim, a) if outline else None,
+            )
+            x += f.getlength(ch) + gap
+
+    if style.lyric_edge == "shadow":
+        drop = f.size * SHADOW_DROP
+        each(drop, drop, rim, SHADOW_ALPHA, 0)
+    each(0.0, 0.0, ink, 1.0, stroke)
+
+
+def sung_times(text: str, times: tuple[float, ...], start: float, unit: str) -> tuple[float, ...]:
+    """The letter times of a line as `unit` lights it: letter keeps them but gives a word in Latin
+    letters its first letter's time, as the upright video does (tall.by_word); word gives every letter
+    of a space-delimited word its first letter's time; band gives them all the line's start."""
+    if unit == "band":
+        return (start,) * len(times)
+    if unit != "word":
+        from . import tall
+
+        return tuple(tall.by_word(text, times))
+    out, j = list(times), 0
+    for word in text.split():
+        for i in range(j, min(j + len(word), len(out))):
+            out[i] = times[j]
+        j += len(word)
+    return tuple(out)
+
+
+def spread_times(start: float, end: float, text: str) -> tuple[float, ...]:
+    """Letter times for a line with none: one after another from its start, SPREAD seconds each at
+    most and 0.05 at least, so they are sung by `end` when it leaves room."""
+    n = sum(not ch.isspace() for ch in text)
+    step = min(SPREAD, max(0.05, (end - start) / max(1, n)))
+    return tuple(start + k * step for k in range(n))
+
+
+def letter_fills(t: float, times: tuple[float, ...], end: float) -> tuple[int, ...]:
+    """Each letter's alpha at t, UNSUNG to 255: it fills from its time to the next later letter's
+    (letters given one time fill as one), over FILL_MIN to FILL seconds; the last by `end`."""
+    out = []
+    for j, at in enumerate(times):
+        nxt = next((x for x in times[j + 1 :] if x > at), min(at + FILL, end))
+        u = min(1.0, max(0.0, (t - at) / max(FILL_MIN, min(FILL, nxt - at))))
+        out.append(round(UNSUNG + (255 - UNSUNG) * u))
+    return tuple(out)
+
+
+def given_times(
+    lines: tuple[tuple[float, str], ...], song: Song
+) -> tuple[tuple[float, ...] | None, ...]:
+    """Each line's letter times on the video's clock (the lines' own, padded), None where it has none.
+    The letter times are on the song's clock."""
+    lead = song.lead
+    given = {
+        (round(s + lead, 3), text): tuple(x + lead for x in times)
+        for s, text, times in song.letters
+        if times
+    }
+    return tuple(given.get((round(s, 3), text)) if text else None for s, text in lines)
+
+
+def sung_lines(
+    lines: tuple[tuple[float, str], ...],
+    song: Song,
+    style: Style,
+    given: tuple[tuple[float, ...] | None, ...] | None = None,
+) -> tuple[tuple[tuple[float, ...], float] | None, ...] | None:
+    """For highlight=letter, word or band: each line's letter times as lit, on the video's clock,
+    and the time its last letter must be full by (the next line's start); None for an empty entry.
+    `given` is each line's letter times (given_times), for lines that no longer start where they
+    were set. None for any other highlight."""
+    if style.highlight not in SUNG_UNITS:
+        return None
+    given = given_times(lines, song) if given is None else given
+    out: list[tuple[tuple[float, ...], float] | None] = []
+    for k, (start, text) in enumerate(lines):
+        if not text:
+            out.append(None)
+            continue
+        end = next((s for s, x in lines[k + 1 :] if x), start + 4)
+        times = given[k] or spread_times(start, end, text)
+        out.append((sung_times(text, times, start, style.highlight), end))
+    return tuple(out)
 
 
 def halves(text: str) -> tuple[str, str]:
@@ -1206,7 +1328,14 @@ def ahead(off: float, style: Style) -> float:
 # Between two moves the list stands still for seconds and the panel is the same picture, so the
 # last few are kept; 840x720 RGBA is 2.4 MB each.
 @lru_cache(maxsize=4)
-def panel_at(pos: float, lines: tuple[tuple[float, str], ...], style: Style) -> Image.Image:
+def panel_at(
+    pos: float,
+    lines: tuple[tuple[float, str], ...],
+    style: Style,
+    lit: tuple[int, tuple[int, ...]] | None = None,
+) -> Image.Image:
+    """The lyric panel with the list at row `pos`; `lit` is (line, letter alphas) for the line being
+    sung under highlight=letter, word or band (sung_lines, letter_fills)."""
     g = geometry(style)
     k_scale = style.panel_scale
     x0, y0, x1, y1 = g.panel
@@ -1251,9 +1380,19 @@ def panel_at(pos: float, lines: tuple[tuple[float, str], ...], style: Style) -> 
         weight = round((DIM_WEIGHT + (NOW_WEIGHT - DIM_WEIGHT) * near) / 25) * 25
         f = font(face, size, weight)
         pitch = size * ROW_PITCH
+        fills = lit[1] if lit and lit[0] == k else None
+        j = 0
         for n, part in enumerate(rows):
             at = y + (n - (len(rows) - 1) / 2) * pitch
-            lettered(d, (pw / 2, at), part, f, alpha, style)
+            if fills is None:
+                lettered(d, (pw / 2, at), part, f, alpha, style)
+                continue
+            count = sum(not ch.isspace() for ch in part)
+            # Grey only as far as the line sits in the band: no jump as the move onto it starts, and
+            # a sung letter (255) is drawn as highlight=line draws it.
+            alphas = tuple(int(alpha * (1 - near * (1 - a / 255))) for a in fills[j : j + count])
+            j += count
+            lettered_each(d, (pw / 2, at), part, f, alphas + (0,) * (count - len(alphas)), style)
     # Averaging each 2x2 block takes 8 ms where LANCZOS took 37 ms, and this runs on every frame of a
     # move; the panel differs from LANCZOS by about one level of 255 on average (PSNR about 47 dB).
     return layer.reduce(SS)
@@ -1439,6 +1578,8 @@ class Painter:
         self.outro = outro_start(lines, song, style)
         self.gap_bars = bars_of(lines, song, style)
         self.opening = opening_panel(song, style) if self.steps or self.outro else None
+        self.sung = sung_lines(lines, song, style, given_times(lines, song))
+        self.move_starts = tuple(m[0] for m in moves(tuple(s for s, _ in lines)))
         if shared and self.disc is not None and not tucked and (turning := turn_set(style)):
             self.turns = Turns(shared, *turning)
             # Outside the CD's box a turning frame is the background and the case, always.
@@ -1460,6 +1601,7 @@ class Painter:
                 None,
                 None,
                 0.0,
+                None,
             )  # the card hides the frame: every such frame is the same
         disc = None
         if self.disc is not None:
@@ -1474,6 +1616,12 @@ class Painter:
         title = max(opening_at(t, self.steps), outro)
         glow = light_at(t) if self.style.drift else None
         bars = self.gap_bars.state(t) if self.gap_bars else None
+        lit = None
+        if self.sung:
+            # The line the band is moving onto or sits on; an empty entry ends the line before.
+            now = bisect.bisect_right(self.move_starts, t) - 1
+            if now >= 0 and (sung := self.sung[now]):
+                lit = (now, letter_fills(t, *sung))
         return (
             disc,
             panel_position(t, self.lines, self.style),
@@ -1484,11 +1632,12 @@ class Painter:
             glow,
             bars,
             gone,
+            lit,
         )
 
     def image(self, t: float, state: tuple | None = None) -> Image.Image:
         """The frame at t, RGBA."""
-        disc, pos, bar, picture, cover, title, glow, bars, gone = state or self.state(t)
+        disc, pos, bar, picture, cover, title, glow, bars, gone, lit = state or self.state(t)
         if cover == 1:
             return self.card.copy()
         g = self.g
@@ -1509,7 +1658,7 @@ class Painter:
         elif self.over:
             place(img, *self.over)
         if gone < 1:
-            listed = panel_at(pos, self.lines, self.style)
+            listed = panel_at(pos, self.lines, self.style, lit)
             place(img, faded(listed, 1 - gone) if gone > 0 else listed, *g.panel[:2])
         if bars is not None:
             size = (g.panel[2] - g.panel[0], g.panel[3] - g.panel[1])
