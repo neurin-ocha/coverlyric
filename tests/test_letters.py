@@ -117,10 +117,19 @@ def test_a_mixed_line_lights_english_by_word_and_hangul_by_letter():
     assert lit_at(text, times, 3.15) == [False] * 4 + [True] * 5, "the brackets go with the word"
 
 
+def test_an_english_word_joined_to_hangul_is_lit_whole_and_the_hangul_by_syllable():
+    text = "Sexy하고!"  # S e x y 하 고 !
+    times = (1.0, 1.1, 1.2, 1.3, 2.0, 2.4, 2.4)
+    assert tall.by_word(text, times) == (1.0, 1.0, 1.0, 1.0, 2.0, 2.4, 2.4)
+    assert lit_at(text, times, 1.25) == [True] * 4 + [False] * 3
+    assert lit_at(text, times, 2.1) == [False] * 4 + [True] + [False] * 2
+    assert tall.by_word("하고Fun", (1.0, 1.5, 2.0, 2.1, 2.2)) == (1.0, 1.5, 2.0, 2.0, 2.0)
+
+
 def test_hangul_and_a_word_mixing_scripts_keep_their_letter_times():
     times = (1.0, 1.5, 2.0, 2.5, 3.0)
     assert tall.by_word("가나 다라마", times) == times
-    assert tall.by_word("A가 B", (1.0, 1.5, 2.0)) == (1.0, 1.5, 2.0), "one token with Hangul"
+    assert tall.by_word("A가 B", (1.0, 1.5, 2.0)) == (1.0, 1.5, 2.0), "a one-letter English part"
     assert tall.by_word("12 34", (1.0, 1.5, 2.0, 2.5)) == (1.0, 1.5, 2.0, 2.5), "no letters"
     assert tall.by_word("ab", None) is None
 
