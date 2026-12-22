@@ -76,3 +76,12 @@ def test_on_16_9_each_move_is_centred_on_the_placed_start(song):
         "never centred sooner than the gap after the line before's last letter"
     )
     assert centres[3] == pytest.approx(LAST[0] - 0.2)
+
+
+def test_moved_lines_fill_by_their_own_letter_times(song):
+    # letter_lead moves the lines' starts, so their letter times are no longer found by start.
+    p = render.Painter(LINES, song, render.Style(drift=False, letter_lead=0.2, highlight="letter"))
+    assert p.lines[0][0] != LINES[0][0]
+    assert p.sung[0][0] == pytest.approx(FIRST)
+    assert p.sung[1][0] == pytest.approx(SECOND)
+    assert p.sung[3][0] == pytest.approx(LAST)
