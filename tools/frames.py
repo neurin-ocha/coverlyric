@@ -8,8 +8,9 @@ look and effect with two versions of coverlyric and compare them byte for byte.
 checkout, each in a process of its own so no cache carries over, and lists every frame that differs
 with its count of differing pixels. It exits 1 when any frame differs. Both sides use the cases in
 this file and the demo song of this checkout; a case whose style keys REF does not know is listed as
-new and not compared. Two cases also go through the render workers (two of them) and the encoder,
-and compare the decoded frames.
+new and not compared. Two cases also go through the render workers (two of them) and the encoder
+(libx264 on one thread, so the encode does not depend on how busy the PC is), and compare the
+decoded frames.
 """
 
 import argparse
@@ -239,6 +240,13 @@ def dump(out: Path, folder: Path, shots: Path | None, only: set[str] | None) -> 
                 if shots:
                     png(raw, size, "RGBA", shots / f"{key}_{t:.2f}.png")
     os.environ["COVERLYRIC_ENCODER"] = "libx264"
+    # With two frame threads x264 encodes the same frames a little differently depending on how
+    # fast the workers hand them over, so a busy PC changed the rendered cases (#108).
+    from coverlyric import media
+
+    x264 = media.ENCODERS["libx264"]
+    if "-threads" in x264:
+        x264[x264.index("-threads") + 1] = "1"
     for name, span in RENDERED.items():
         key = name + "@render"
         if only and key not in only:
