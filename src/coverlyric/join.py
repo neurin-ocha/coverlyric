@@ -14,7 +14,7 @@ from .project import Output, Project
 
 SAME = 0.001  # s: the page saves line times to the millisecond
 SONG_KEYS = ("title", "artist", "album", "released")
-SONG_FILES = ("audio", "art", "title_image")
+SONG_FILES = ("audio", "art", "title_image", "title_top")
 
 
 def same_times(a: list[float], b: list[float]) -> bool:
