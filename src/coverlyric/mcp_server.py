@@ -80,7 +80,8 @@ def project_show(project: str, output: str | None = None) -> dict:
 @server.tool()
 def project_set(project: str, pairs: list[str], output: str | None = None) -> dict:
     """Change keys as key=value: title, artist, album, released, clean_tags, video (a file path;
-    empty takes it out), title_image (a picture of dark lettering; empty takes it out) and the look
+    empty takes it out), title_image (a picture of dark lettering; empty takes it out), title_top
+    (16:9: lettering in its own colours for the top, in place of the typed title) and the look
     keys of the output, e.g. lead=2, fps=30, shape=tall, clip_from=42, clip_to=72. An unknown key
     is refused with the list of keys."""
     return command("project", "set", project, *pairs, *opt("--output", output))

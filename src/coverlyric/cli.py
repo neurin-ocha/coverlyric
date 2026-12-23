@@ -169,6 +169,7 @@ def show(project: Project, file: Path) -> dict:
         "cover": project.path(project.art),
         "video": project.path(project.video),
         "title_image": project.path(project.title_image),
+        "title_top": project.path(project.title_top),
         "duration": project.duration,
         "clean_tags": project.clean_tags,
         "style": {k: v for k, v in project.style.to_dict().items() if v != default[k]},
@@ -211,8 +212,8 @@ def truth(text: str) -> bool:
 
 
 def set_keys(project: Project, pairs: list[str]) -> list[str]:
-    """Apply key=value pairs; the keys are TEXT_KEYS, clean_tags, video, title_image and the
-    style's own keys."""
+    """Apply key=value pairs; the keys are TEXT_KEYS, clean_tags, video, title_image, title_top and
+    the style's own keys."""
     style = project.style.to_dict()
     changed, given = [], []
     for pair in pairs:
@@ -228,6 +229,8 @@ def set_keys(project: Project, pairs: list[str]) -> list[str]:
             given.append((key, video_file_given(value.strip())))
         elif key == "title_image":
             given.append((key, title_file_given(value.strip())))
+        elif key == "title_top":
+            given.append((key, picture_given(value.strip())))
         elif key in STYLE_KEYS:
             default = getattr(render.Style, key)
             try:
@@ -235,13 +238,17 @@ def set_keys(project: Project, pairs: list[str]) -> list[str]:
             except ValueError:
                 raise Usage(f"{key} takes a {type(default).__name__}: {value!r}") from None
         else:
-            keys = ", ".join((*TEXT_KEYS, "clean_tags", "video", "title_image", *STYLE_KEYS))
+            keys = ", ".join(
+                (*TEXT_KEYS, "clean_tags", "video", "title_image", "title_top", *STYLE_KEYS)
+            )
             raise Usage(f"unknown key {key!r}; keys: {keys}")
         changed.append(key)
     project.style = render.Style.from_dict(style)
     # Files last: a key refused above must not have cost a file.
     for key, source in given:
-        stem = video_stem(project) if key == "video" else "title"
+        stem = (
+            video_stem(project) if key == "video" else key.replace("_image", "").replace("_", "-")
+        )
         setattr(project, key, put_file(project, getattr(project, key), source, stem))
     return changed
 
@@ -287,6 +294,18 @@ def title_file_given(value: str) -> Path | None:
     return source
 
 
+def picture_given(value: str) -> Path | None:
+    """The picture of `title_top=value`, checked; None for an empty value."""
+    if not value:
+        return None
+    source = Path(value)
+    if not source.is_file():
+        raise FileNotFoundError(f"no file at {source}")
+    if render.own_picture(str(source)) is None:
+        raise Usage(f"not a picture: {source}")
+    return source
+
+
 def put_file(project: Project, listed: str, source: Path | None, stem: str) -> str:
     """`source` copied into the project folder as stem + its suffix; "" for none. Of the files
     already there only `listed`, the one it replaces, is written over, and only while nothing else
@@ -325,7 +344,7 @@ def free_file(project: Project, listed: str, stem: str, suffix: str) -> Path:
 
 def listed_files(project: Project) -> list[str]:
     """The names of the project's files, once for each use."""
-    names = [project.audio, project.art, project.title_image]
+    names = [project.audio, project.art, project.title_image, project.title_top]
     for o in project.outputs:
         names += [o.video, *o.anim]
     return [name for name in names if name]

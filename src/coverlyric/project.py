@@ -172,6 +172,7 @@ class Project:
     duration: float = 0.0
     lines: list[timing.Line] = field(default_factory=list)
     title_image: str = ""  # lettering of the title, drawn in its place in the opening panel
+    title_top: str = ""  # 16:9: lettering in its own colours in place of the typed title at the top
     clean_tags: bool = True  # lyrics put in lose [..] notes and # lines (timing.sung)
     # What timing said about a line: {"n": line number from 1, "kind": unplaced | doubtful | unsure
     # | differs, "heard": the words heard for differs, why for unsure}. Kept so a later look can list them.
@@ -274,6 +275,7 @@ class Project:
             duration=float(data.get("duration", 0.0)),
             lines=lines,
             title_image=str(data.get("title_image", "")),
+            title_top=str(data.get("title_top", "")),
             clean_tags=bool(data.get("clean_tags", True)),
             notes=[dict(note) for note in data.get("notes", [])],
             letters=[dict(entry) for entry in data.get("letters", [])],
@@ -297,6 +299,7 @@ class Project:
             "video": self.video,
             "parts": [dict(part) for part in self.parts],
             "title_image": self.title_image,
+            "title_top": self.title_top,
             "clean_tags": self.clean_tags,
             "notes": list(self.notes),
             "letters": list(self.letters),
@@ -352,6 +355,7 @@ class Project:
             anim=tuple(self.path(name) for name in self.anim),
             video=self.path(self.video),
             title_image=self.path(self.title_image),
+            title_top=self.path(self.title_top),
             letters=self.letter_times(),
             album=self.album,
             released=self.released,
