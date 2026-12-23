@@ -215,3 +215,31 @@ def ai_prompt(lyrics: list[str], title: str = "") -> str:
         "가사:\n"
         f"{body}\n"
     )
+
+
+def placed_by_letters(
+    lines: tuple[tuple[float, str], ...],
+    times: list[tuple[float, ...] | None] | tuple[tuple[float, ...] | None, ...],
+    lead: float,
+    gap: float,
+) -> tuple[tuple[float, str], ...]:
+    """With letter times, each line starts `lead` seconds before its first letter, so it is in place
+    when it is first sung, but not before `gap` after the line before it has lit its last letter, so
+    no line leaves while it is still being sung. A line that would then start no later than the one
+    before it starts at its own start or its first letter, whichever is sooner; and every line starts
+    at least `gap` after the one before it, so each is the line on screen for a while."""
+    out: list[tuple[float, str]] = []
+    before: tuple[float, ...] | None = None
+    for (start, text), sung in zip(lines, times, strict=True):
+        if sung:
+            begin = sung[0] - lead
+            if before:
+                begin = max(begin, before[-1] + gap)
+            if out and begin <= out[-1][0]:
+                begin = min(start, sung[0])
+            start = begin
+        if out and start <= out[-1][0]:
+            start = out[-1][0] + gap
+        out.append((start, text))
+        before = sung
+    return tuple(out)
