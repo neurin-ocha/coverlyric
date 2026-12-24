@@ -399,7 +399,9 @@ class Painter:
         # The bar's fill moves by a fraction of a pixel on each frame; the times change each second.
         bar = round(share(t, self.song) * 4000), times(t, self.song)
         picture = self.timing.index(t) if self.timing else None
-        gone, outro = render.outro_at(t, self.outro, self.style.outro_gap)
+        gone, outro = render.outro_at(
+            t, self.outro, self.style.outro_gap, self.style.outro_fade, self.style.outro_keep
+        )
         title = max(render.opening_at(t, self.steps), outro)
         glow = render.light_at(t) if self.style.drift else None
         pos = render.panel_position(t, self.lines, self.style)
