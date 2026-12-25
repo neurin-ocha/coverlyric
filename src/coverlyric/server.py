@@ -365,9 +365,12 @@ class App:
         p.album = str(data.get("album", p.album))
         p.released = str(data.get("released", p.released))
         if "lines" in data:
-            p.lines = [
-                (None if t is None else round(float(t), 3), str(text)) for t, text in data["lines"]
-            ]
+            p.set_lines(
+                [
+                    (None if t is None else round(float(t), 3), str(text))
+                    for t, text in data["lines"]
+                ]
+            )
         if "clean_tags" in data:
             p.clean_tags = bool(data["clean_tags"])
         if "style" in data:

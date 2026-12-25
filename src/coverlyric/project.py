@@ -361,6 +361,34 @@ class Project:
             released=self.released,
         )
 
+    def set_lines(self, lines: list[tuple[float | None, str]]) -> None:
+        """New lines from the page, with the letter times moved to the number their line has now.
+
+        The page sends the whole list, so a deleted, restored or inserted line moves every line after
+        it; letter entries hang on a line number and would land on the wrong line, even one with the
+        same text (#92). Lines are matched by start and text, then, among the rest in each changed
+        stretch, by text in order (a retimed line keeps its letters, which the song timing moves);
+        an entry whose line has no match is dropped."""
+        from difflib import SequenceMatcher
+
+        old = [tuple(x) for x in self.lines]
+        lines = [tuple(x) for x in lines]
+        moved: dict[int, int] = {}
+        for tag, i1, i2, j1, j2 in SequenceMatcher(None, old, lines, autojunk=False).get_opcodes():
+            if tag == "equal":
+                moved.update({i1 + k: j1 + k for k in range(i2 - i1)})
+            elif tag == "replace":
+                a, b = [x for _, x in old[i1:i2]], [x for _, x in lines[j1:j2]]
+                for blk in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+                    moved.update({i1 + blk.a + k: j1 + blk.b + k for k in range(blk.size)})
+        self.lines = lines
+        kept = []
+        for entry in self.letters:
+            n = int(entry.get("n", 0)) - 1
+            if n in moved:
+                kept.append({**entry, "n": moved[n] + 1})
+        self.letters = kept
+
     def letter_times(self) -> tuple[tuple[float, str, tuple[float, ...]], ...]:
         """The letter times that still fit their line: the line is timed and reads as it did."""
         out = []
