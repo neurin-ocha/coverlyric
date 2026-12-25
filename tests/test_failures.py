@@ -37,7 +37,9 @@ def test_a_failing_encoder_is_shown_with_its_message(tmp_path, monkeypatch, capl
         app.start_render()
         job = wait(app)
     assert job["state"] == "error"
-    assert "ffmpeg 오류" in job["message"] and "종료 코드 1" in job["message"]
+    # ffmpeg's own exit code (Python refusing ffmpeg's options exits 2), shown once
+    assert job["message"].startswith("ffmpeg 오류 (종료 코드 2): ")
+    assert job["message"].count("종료 코드") == 1
     assert job["log"].endswith("coverlyric.log")
     assert "render failed (exit code 1)" in caplog.text
     assert not list((tmp_path / "만든 영상").glob("*.mp4"))
@@ -75,6 +77,20 @@ def test_a_child_that_dies_without_a_word_still_gives_a_reason(tmp_path):
     app.watch(proc, tmp_path / "never.mp4")
     assert app.job["state"] == "error"
     assert "갑자기 종료" in app.job["message"] and "종료 코드 3" in app.job["message"]
+
+
+def test_an_ffmpeg_error_shows_one_exit_code_on_the_page(tmp_path):
+    app = server.App(tmp_path)
+    said = "error: ffmpeg 오류 (종료 코드 2): Unrecognized option"
+    proc = server.subprocess.Popen(
+        [sys.executable, "-I", "-X", "utf8", "-c", f"print({said!r}); raise SystemExit(1)"],
+        stdout=server.subprocess.PIPE,
+        encoding="utf-8",
+    )
+    app.proc = proc
+    app.job = {"state": "running", "started": time.time()}
+    app.watch(proc, tmp_path / "never.mp4")
+    assert app.job["message"] == "ffmpeg 오류 (종료 코드 2): Unrecognized option"
 
 
 def test_an_empty_memory_error_gets_words():
