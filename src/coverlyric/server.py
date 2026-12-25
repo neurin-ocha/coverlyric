@@ -183,6 +183,12 @@ def editing(method):
     return run
 
 
+def with_code(reason: str, code: int | None) -> str:
+    """The page's line for a failed child: its reason and its exit code, unless the reason already
+    carries one (an ffmpeg error says ffmpeg's own), so the line never shows two."""
+    return reason if "(종료 코드 " in reason else f"{reason} (종료 코드 {code})"
+
+
 class App:
     def __init__(self, home: Path, folder: Path | None = None):
         self.home = home
@@ -783,7 +789,7 @@ class App:
         LOG.error("render failed (exit code %s): %s", code, reason)
         self.job = {
             "state": "error",
-            "message": f"{reason} (종료 코드 {code})",
+            "message": with_code(reason, code),
             "log": str(self.log),
         }
 
@@ -851,7 +857,7 @@ class App:
             LOG.info("  %s", line)
         LOG.error("preview clip failed (exit code %s): %s", code, said)
         reason = said or (tail[-1] if tail else "미리보기 영상을 만들지 못했습니다.")
-        self.clip = {"state": "error", "message": f"{reason} (종료 코드 {code})"}
+        self.clip = {"state": "error", "message": with_code(reason, code)}
 
     def stop_clip(self) -> dict:
         if self.clip_proc and self.clip_proc.poll() is None:

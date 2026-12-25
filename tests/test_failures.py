@@ -77,6 +77,20 @@ def test_a_child_that_dies_without_a_word_still_gives_a_reason(tmp_path):
     assert "갑자기 종료" in app.job["message"] and "종료 코드 3" in app.job["message"]
 
 
+def test_an_ffmpeg_error_shows_one_exit_code_on_the_page(tmp_path):
+    app = server.App(tmp_path)
+    said = "error: ffmpeg 오류 (종료 코드 2): Unrecognized option"
+    proc = server.subprocess.Popen(
+        [sys.executable, "-I", "-c", f"print({said!r}); raise SystemExit(1)"],
+        stdout=server.subprocess.PIPE,
+        text=True,
+    )
+    app.proc = proc
+    app.job = {"state": "running", "started": time.time()}
+    app.watch(proc, tmp_path / "never.mp4")
+    assert app.job["message"] == "ffmpeg 오류 (종료 코드 2): Unrecognized option"
+
+
 def test_an_empty_memory_error_gets_words():
     assert cli.failure(MemoryError()) == jobs.MEMORY_ERROR
     assert cli.failure(ValueError("")) == "ValueError"
