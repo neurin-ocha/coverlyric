@@ -53,6 +53,14 @@ def test_a_readable_song_still_reads(tmp_path):
     assert got.shape == (8000, 1)
 
 
+def test_the_error_comes_back_whole_from_a_worker():
+    import pickle
+
+    e = pickle.loads(pickle.dumps(media.FfmpegBroken("ffmpeg 오류: x")))
+    assert isinstance(e, OSError) and str(e) == "ffmpeg 오류: x"
+    assert e.errno is None and getattr(e, "winerror", None) is None
+
+
 def test_a_broken_ffmpeg_is_an_oserror_for_the_length_too(tmp_path, monkeypatch):
     song = tone(tmp_path / "song.wav")
     monkeypatch.setenv("COVERLYRIC_FFMPEG", sys.executable)

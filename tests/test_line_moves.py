@@ -23,7 +23,10 @@ def test_a_deleted_line_does_not_hand_its_letters_to_the_next_line_of_the_same_t
     app = app_with(tmp_path, LINES, LETTERS)
     app.update({"lines": [[3.0, "첫 줄"], [9.0, "후렴"]]})
     assert app.project.letter_times() == ((9.0, "후렴", (9.1, 9.4)),)
-    assert app.project.letters == [{"n": 2, "text": "후렴", "times": [9.1, 9.4]}]
+    assert app.project.letters == [
+        {"n": 0, "text": "후렴", "times": [6.1, 6.4], "start": 6.0},
+        {"n": 2, "text": "후렴", "times": [9.1, 9.4]},
+    ]
 
 
 def test_a_deleted_line_put_back_gets_its_letters_again(tmp_path):
