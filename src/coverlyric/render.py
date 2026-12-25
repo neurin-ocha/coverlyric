@@ -193,9 +193,9 @@ class Style:
     # sung fills letter by letter (letter), a word at a time (word) or all at once (band).
     highlight: str = "line"
     upright_look: str = "cover"  # upright: cover, or disc for the turning CD behind the lyrics
-    disc_wear: str = "none"  # upright disc: none, or worn for peeled paint and faint scratches
-    # Upright disc, 0 (off) to 1, following the part's sound (discfx.py): the cover's colours
-    # glowing behind the CD, a rainbow sheen over its print, and the CD tipping on the beat.
+    disc_wear: str = "none"  # the CD (upright disc, 16:9 with the CD): none, or worn: peeled paint
+    # The CD (upright disc, 16:9 case with its CD and no tilt), 0 (off) to 1, following the sound
+    # (discfx.py): the cover's colours glowing behind it, a rainbow sheen, it tipping on the beat.
     disc_glow: float = 0.0
     disc_rainbow: float = 0.0
     disc_shake: float = 0.0
@@ -206,6 +206,9 @@ class Style:
     glow_lift: float = 0.0
     glow_colour: str = ""
     disc_ease: bool = True  # a loop's disc motion eases back to its first pose at its end
+    # 16:9 with the CD shown: 0 to 1, the backdrop brightening with the song's loudness, towards the
+    # backdrop dimmed to 0.4 of style.dim at the loudest.
+    backdrop_lift: float = 0.0
     shake_scale: str = "song"  # disc_shake's beats measured against the whole song, or the "part"
     upright_vignette: float = 0.0  # upright: 0 to 1, darker towards the corners of the backdrop
     # Upright disc: the song's title_image drawn this many px high above the disc, light on the
@@ -1544,6 +1547,9 @@ def turn_set(style: Style) -> tuple[tuple[int, int, int, int], int] | None:
     turn is a whole number of frames and its pictures fit in TURNS_MB."""
     if is_upright(style) or style.layout != "case" or not style.show_cd or style.spin <= 0:
         return None
+    lit = max(style.disc_glow, style.disc_rainbow, style.disc_shake, style.backdrop_lift) > 0
+    if lit and not tilt_of(style):
+        return None  # the effects draw the CD on every frame
     period = style.spin * rate(style)
     if abs(period - round(period)) > 1e-6:
         return None
@@ -1633,6 +1639,11 @@ class Painter:
                 case_only = (self.case, *self.case_at)
                 self.hazed = style.case_haze
             if style.show_cd:
+                if style.disc_wear == "worn":
+                    from . import tall
+
+                    face, wear = tall.worn(face, g.disc_r)
+                    face = Image.alpha_composite(face.convert("RGBA"), wear)
                 self.disc = Disc(face, g.disc_r)
             elif tucked:
                 self.over = case_only
@@ -1654,13 +1665,56 @@ class Painter:
         self.opening = opening_panel(song, style) if self.steps or self.outro else None
         self.sung = sung_lines(lines, song, style, given)
         self.move_starts = tuple(m[0] for m in moves(tuple(s for s, _ in lines)))
-        if shared and self.disc is not None and not tucked and (turning := turn_set(style)):
+        self.fx = self.lifted = None
+        self.loud: np.ndarray | None = None
+        if self.disc is not None and not self.tilt and song.audio:
+            self.effects(song, style, stamped)
+        moving_fx = self.fx is not None or self.lifted is not None
+        if (
+            shared
+            and self.disc is not None
+            and not tucked
+            and not moving_fx
+            and (turning := turn_set(style))
+        ):
             self.turns = Turns(shared, *turning)
             # Outside the CD's box a turning frame is the background and the case, always.
             self.still = bg.copy()
             haze(self.still, g.case, self.hazed)
             place(self.still, *case_only)
         self.last: tuple = (None, b"")
+
+    def effects(self, song: Song, style: Style, stamped: float) -> None:
+        """The CD's light and motion with the song (discfx: disc_glow, disc_rainbow, disc_shake) and
+        the backdrop brightening with its loudness (backdrop_lift), on the video's clock."""
+        from . import discfx
+
+        if not (discfx.wanted(style) or style.backdrop_lift > 0):
+            return
+        sound = media.samples(song.audio, discfx.RATE)[:, 0]
+        # On the video's clock: silence for its lead and its tail, so nothing wraps to the start.
+        before, after = round(song.lead * discfx.RATE), round(song.tail * discfx.RATE)
+        if before or after:
+            sound = np.pad(sound, (before, after))
+        if style.backdrop_lift > 0:
+            dim = replace(style, dim=max(0.0, style.dim * 0.4))
+            self.lifted = scene(song, dim, stamped)[0]
+            self.loud = discfx.loudness(sound, discfx.RATE, False)
+            self.loud_rate = discfx.LEVELS
+        if discfx.wanted(style):
+            g = self.g
+            by = discfx.scale(sound, discfx.RATE) if style.disc_shake > 0 else (1.0, 1.0)
+            self.fx = discfx.Effects(
+                replace(style, loop=False),
+                sound,
+                square(song.art, stamped),
+                (g.disc_x, (g.case[1] + g.case[3]) // 2, g.disc_r),
+                (W, H),
+                song.duration,
+                rate(style),
+                by,
+                moving=True,
+            )
 
     def state(self, t: float) -> tuple:
         cover = veil(t, self.intro)
@@ -1683,6 +1737,8 @@ class Painter:
                 round(disc_centre_x(self.g, t)),
                 360 * t / self.style.spin if self.style.spin > 0 else 0.0,
             )
+            if self.fx is not None or self.lifted is not None:
+                disc = (*disc, round(t * rate(self.style)))  # the sound changes every frame
         # The bar's fill grows by a fraction of a pixel each frame, so with it no two frames match.
         bar = t if self.style.bar else None
         picture = self.timing.index(t) if self.timing else None
@@ -1725,12 +1781,16 @@ class Painter:
                 box[:2],
             )
             disc = None  # drawn
+        elif self.lifted is not None and disc is not None:
+            at = int(disc[2] / rate(self.style) * self.loud_rate)
+            level = float(self.loud[min(len(self.loud) - 1, at)])
+            img = Image.blend(self.bg, self.lifted, min(1.0, self.style.backdrop_lift) * level)
         else:
             img = self.bg.copy()
         if picture is not None and not self.style.anim_above:
             place(img, self.pictures[picture], *self.anim_box[:2])
         if disc is not None:
-            self.draw_cd(img, *disc, (0, 0))
+            self.draw_cd(img, disc[0], disc[1], (0, 0), disc[2] if len(disc) > 2 else None)
         elif self.over:
             place(img, *self.over)
         if gone < 1:
@@ -1761,8 +1821,16 @@ class Painter:
             img = ImageChops.add(img, light(glow))
         return img
 
-    def draw_cd(self, img: Image.Image, x: int, turn: float, origin: tuple[int, int]) -> None:
-        """The CD at x, turned, and the case over it, into img whose top left is `origin` of the frame."""
+    def draw_cd(
+        self,
+        img: Image.Image,
+        x: int,
+        turn: float,
+        origin: tuple[int, int],
+        frame: int | None = None,
+    ) -> None:
+        """The CD at x, turned, and the case over it, into img whose top left is `origin` of the
+        frame; with the disc effects, `frame` is the video frame their sound is taken at."""
         g = self.g
         cy = (g.case[1] + g.case[3]) // 2
         if self.tilt:
@@ -1782,7 +1850,11 @@ class Painter:
             if part[2] > part[0] and part[3] > part[1]:
                 place(img, self.tilt.apply(flat, part), part[0] - origin[0], part[1] - origin[1])
             return
-        place(img, self.disc.at(turn), x - g.disc_r - origin[0], cy - g.disc_r - origin[1])
+        cd, left, top = self.disc.at(turn), x - g.disc_r, cy - g.disc_r
+        if self.fx is not None and frame is not None:
+            self.fx.behind(img, frame, (x - origin[0], cy - origin[1]))
+            cd, left, top = self.fx.on(cd, left, top, frame)
+        place(img, cd, left - origin[0], top - origin[1])
         haze(img, offset_box(g.case, -origin[0], -origin[1]), self.hazed)
         place(img, self.case, self.case_at[0] - origin[0], self.case_at[1] - origin[1])
 

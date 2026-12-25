@@ -203,6 +203,9 @@ class Glow:
     alpha: Image.Image
     at: tuple[int, int]
     share: float
+    # "" stays at `at`; with `moving`, "frame" is a picture twice the frame's size round the disc's
+    # centre, cropped where the disc is, and "disc" sits at `at` from the disc's centre.
+    follows: str = ""
 
 
 class Effects:
@@ -218,9 +221,11 @@ class Effects:
         length: float,
         fps: int,
         by: tuple[float, float] = (1.0, 1.0),
+        moving: bool = False,
     ):
         """`sound` is the video's own, from its first frame to its last (tall.Painter.heard); `by`
-        scales its onsets (scale, over the whole song)."""
+        scales its onsets (scale, over the whole song). With `moving` the glow follows the disc's
+        centre given to `behind` (the 16:9 CD slides out of its case)."""
         cx, cy, radius = disc
         self.glow = amount(style.disc_glow)
         self.rainbow = amount(style.disc_rainbow)
@@ -235,6 +240,14 @@ class Effects:
             for k, g in enumerate(glows(cover, radius)):
                 off = SPREAD if k == 0 else -SPREAD
                 share = 1.0 if k == 0 else 0.7
+                if moving and style.glow_reach > 0:
+                    big = spread(g, (w + off, h - off * 0.4), radius, (2 * w, 2 * h), style)
+                    self.glows.append(Glow(big, big.getchannel("A"), (0, 0), share, "frame"))
+                    continue
+                if moving:
+                    at = (round(-3 * radius + off), round(-3 * radius - off * 0.4))
+                    self.glows.append(Glow(g, g.getchannel("A"), at, share, "disc"))
+                    continue
                 if style.glow_reach > 0:
                     whole = spread(g, (cx + off, cy - off * 0.4), radius, frame, style)
                     self.glows.append(Glow(whole, whole.getchannel("A"), (0, 0), share))
@@ -255,14 +268,24 @@ class Effects:
     def level(self, frame: int) -> float:
         return float(self.loud[int(frame / self.fps * LEVELS) % len(self.loud)])
 
-    def behind(self, img: Image.Image, frame: int) -> None:
-        """The glow, over the backdrop and under the disc's shadow."""
+    def behind(self, img: Image.Image, frame: int, centre: tuple[int, int] | None = None) -> None:
+        """The glow, over the backdrop and under the disc's shadow; round `centre` for a moving glow."""
         loud = self.level(frame)
         for g in self.glows:
             a = self.glow * (0.06 + 0.60 * loud) * g.share
+            if g.follows == "frame" and centre is not None:
+                w, h = img.size
+                box = (w - centre[0], h - centre[1], 2 * w - centre[0], 2 * h - centre[1])
+                lit = g.image.crop(box)
+                lit.putalpha(g.alpha.crop(box).point(lambda v, a=a: round(v * a)))
+                img.alpha_composite(lit)
+                continue
             lit = g.image.copy()
             lit.putalpha(g.alpha.point(lambda v, a=a: round(v * a)))
-            img.alpha_composite(lit, g.at)
+            if g.follows == "disc" and centre is not None:
+                render.place(img, lit, centre[0] + g.at[0], centre[1] + g.at[1])
+            else:
+                img.alpha_composite(lit, g.at)
 
     def on(self, cd: Image.Image, x: int, y: int, frame: int) -> tuple[Image.Image, int, int]:
         """The disc with its rainbow, tipped and moved by the motion; and where it goes."""
