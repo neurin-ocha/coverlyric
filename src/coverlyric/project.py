@@ -16,6 +16,7 @@ import sys
 import time
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from . import media, timing
@@ -360,6 +361,53 @@ class Project:
             album=self.album,
             released=self.released,
         )
+
+    def set_lines(self, lines: list[tuple[float | None, str]]) -> None:
+        """New lines from the page, with the letter times moved to the number their line has now.
+
+        The page sends the whole list, so a deleted, restored or inserted line moves every line after
+        it; letter entries hang on a line number and would land on the wrong line, even one with the
+        same text (#92). Lines are matched by start and text, then, among the rest in each changed
+        stretch, by text in order (a retimed line keeps its letters, which the song timing moves).
+        An entry whose line has no match is parked, not dropped: number 0, which nothing shows, with
+        the line's start kept, so a line that comes back with the same start and text (a deleted line
+        put back, an edit undone) gets its letter times again."""
+        old = [tuple(x) for x in self.lines]
+        lines = [tuple(x) for x in lines]
+        moved: dict[int, int] = {}
+        for tag, i1, i2, j1, j2 in SequenceMatcher(None, old, lines, autojunk=False).get_opcodes():
+            if tag == "equal":
+                moved.update({i1 + k: j1 + k for k in range(i2 - i1)})
+            elif tag == "replace":
+                a, b = [x for _, x in old[i1:i2]], [x for _, x in lines[j1:j2]]
+                for blk in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+                    moved.update({i1 + blk.a + k: j1 + blk.b + k for k in range(blk.size)})
+        self.lines = lines
+        placed, parked = [], []
+        for entry in self.letters:
+            n = int(entry.get("n", 0)) - 1
+            if n in moved:
+                placed.append({**entry, "n": moved[n] + 1})
+            elif 0 <= n < len(old):
+                parked.append({**entry, "n": 0, "start": old[n][0]})
+            else:
+                parked.append({**entry, "n": 0})
+        taken = {e["n"] for e in placed}
+        for entry in parked:
+            back = next(
+                (
+                    k
+                    for k, (t, text) in enumerate(lines, 1)
+                    if k not in taken and t == entry.get("start") and text == entry.get("text")
+                ),
+                None,
+            )
+            if back is None:
+                placed.append(entry)
+            else:
+                placed.append({k: v for k, v in entry.items() if k != "start"} | {"n": back})
+                taken.add(back)
+        self.letters = sorted(placed, key=lambda e: e["n"])
 
     def letter_times(self) -> tuple[tuple[float, str, tuple[float, ...]], ...]:
         """The letter times that still fit their line: the line is timed and reads as it did."""
