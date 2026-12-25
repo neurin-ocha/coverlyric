@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import sys
+import tempfile
 import time
 from dataclasses import fields, replace
 from pathlib import Path
@@ -35,6 +36,7 @@ COMMANDS = (
     "chorus",
     "align",
     "check",
+    "retake",
     "sections",
     "srt",
     "output",
@@ -761,15 +763,15 @@ def align_letters(
     }
 
 
-def kept_copy(file: Path) -> Path:
+def kept_copy(file: Path, command: str = "check") -> Path:
     """A copy of the project file beside it, named for now, before a command rewrites timing a
     person may have set by hand: a wrong run then costs nothing."""
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    kept = file.with_name(f"{file.stem}.before-check-{stamp}{file.suffix}")
+    kept = file.with_name(f"{file.stem}.before-{command}-{stamp}{file.suffix}")
     k = 1
     while kept.exists():
         k += 1
-        kept = file.with_name(f"{file.stem}.before-check-{stamp}-{k}{file.suffix}")
+        kept = file.with_name(f"{file.stem}.before-{command}-{stamp}-{k}{file.suffix}")
     shutil.copyfile(file, kept)
     return kept
 
@@ -845,6 +847,91 @@ def check_starts(
             for r in rows
         ],
     }
+
+
+def retake(
+    project: Project,
+    file: Path,
+    take: Path,
+    stem: Path | None,
+    old_stem: Path | None,
+    write: bool = False,
+) -> dict:
+    """The project's line and letter times on another recording of its song (retake.settle). With
+    `write`, that recording is copied in beside the old song and becomes the project's, the lines and
+    letters move, and those the aligner did not confirm are noted for a look. What the outputs set in
+    song seconds is not moved, only listed with where it falls now."""
+    from . import align, startcheck
+    from . import retake as carry
+
+    if why := align.missing():
+        raise ValueError(why)
+    for given in (take, stem, old_stem):
+        if given and not given.is_file():
+            raise Usage(f"no file at {given}")
+    if media.recording(str(take)) is not None:
+        raise Usage(f"{take.name} is a video; give its sound as a file of its own")
+    song = project.song()
+    length = media.duration(str(take))
+    voices = []
+    for name, sound, given, end in (
+        ("the old take", song.audio, old_stem, song.duration),
+        ("the new take", str(take), stem, length),
+    ):
+        if given:
+            voices.append((media.samples(str(given), align.RATE)[:, 0], align.RATE))
+        else:
+            say(f"separating the vocals of {name}")
+            voices.append(align.vocals(sound, 0.0, end))
+    moves = carry.shifts(project.lines, project.letters, *voices)
+    lines, letters = carry.shifted(project.lines, project.letters, moves)
+    with tempfile.TemporaryDirectory() as folder:
+        if not stem:
+            stem = Path(folder) / "vocals.wav"
+            media.save_wav(str(stem), *voices[1])
+        heard = startcheck.hear(str(take), lines, letters, 0.0, length, str(stem), note=say)
+    if heard is None:
+        raise ValueError("no letters to align")
+    done = carry.settle(lines, letters, moves, heard, length)
+    result = {
+        "retaken": len(done.rows),
+        "unsure": done.unsure,
+        "to_set": song_times(project, done.rows),
+        "lines": done.rows,
+    }
+    if not write:
+        return result
+    target = free_file(project, "", "song", take.suffix.lower())
+    shutil.copyfile(take, target)
+    project.audio, project.duration = target.name, length
+    project.lines, project.letters = done.lines, done.letters
+    project.notes = [{"n": n, "kind": "unsure", "heard": why} for n, why in done.unsure.items()]
+    kept = kept_copy(file, "retake")
+    try:
+        project.save(file)
+    except BaseException:
+        target.unlink()
+        raise
+    return {**result, "song": target.name, "previous": str(kept)}
+
+
+def song_times(project: Project, rows: list[dict]) -> list[str]:
+    """What the outputs set in seconds of the song, with where each falls on the new take."""
+    from .retake import moved_time
+
+    out = []
+    for o in project.outputs:
+        for key in ("clip_from", "clip_to", "outro_title"):
+            if (t := getattr(o.style, key)) > 0:
+                out.append(f"{o.id}: {key}={t:g}, now about {moved_time(t, rows):g}")
+        for part in o.parts:
+            a, b = (moved_time(part[key], rows) for key in ("from", "to"))
+            out.append(
+                f"{o.id}: part {part['name']} {part['from']:g}-{part['to']:g}, now about {a:g}-{b:g}"
+            )
+        if o.video:
+            out.append(f"{o.id}: video_offset={o.style.video_offset:g}, a video over the old take")
+    return out
 
 
 def loop_sections(project: Project, file: Path, length: float, apply: int | None) -> dict:
@@ -1011,6 +1098,21 @@ def add_commands(sub) -> None:
         help="move the lines to the alignment and save; unsure lines are noted for a look",
     )
 
+    rt = sub.add_parser(
+        "retake",
+        parents=[common],
+        help="the line and letter times on another recording of the song",
+    )
+    rt.add_argument("project", type=Path)
+    rt.add_argument("take", type=Path, metavar="song", help="the new recording")
+    rt.add_argument("--stem", type=Path, help="its vocals alone (default: separated here)")
+    rt.add_argument("--old-stem", type=Path, help="the vocals alone of the project's song")
+    rt.add_argument(
+        "--write",
+        action="store_true",
+        help="make it the project's song and move the lines; unsure lines are noted for a look",
+    )
+
     se = sub.add_parser(
         "sections", parents=[common, which], help="loop sections a whole number of bars long"
     )
@@ -1171,6 +1273,9 @@ def run(args: argparse.Namespace) -> dict:
     if args.command == "check":
         project, file = load(args.project, getattr(args, "output", None))
         return check_starts(project, file, args.start, args.end, args.stem, args.write)
+    if args.command == "retake":
+        project, file = load(args.project)
+        return retake(project, file, args.take, args.stem, args.old_stem, args.write)
     if args.command == "sections":
         project, file = load(args.project, getattr(args, "output", None))
         return loop_sections(project, file, args.length, args.apply)
@@ -1242,6 +1347,20 @@ def text(result: dict) -> str:
         if "previous" in result:
             tail.append(f"the project before this run: {result['previous']}")
         tail.append(f"checked {result['checked']} lines; off: {flagged}")
+        return "\n".join([*rows, *tail])
+    if "retaken" in result:
+        rows = [
+            f"{r['n']:3d} {clock(r['from'])} -> {clock(r['start'])}  shift {r['lag']:+.2f}"
+            f" match {r['match']:.2f}  {r['text']}"
+            + (f"  UNSURE {r['unsure']}" if r["unsure"] else "")
+            for r in result["lines"]
+        ]
+        tail = [f"set by hand: {given}" for given in result["to_set"]]
+        if "song" in result:
+            tail.append(f"the project's song is now {result['song']}")
+            tail.append(f"the project before this run: {result['previous']}")
+        unsure = ", ".join(map(str, result["unsure"])) or "none"
+        tail.append(f"{result['retaken']} lines; unsure: {unsure}")
         return "\n".join([*rows, *tail])
     if "words" in result:
         return "\n".join(f"{clock(w['start'])}  {w['word']}" for w in result["words"])
