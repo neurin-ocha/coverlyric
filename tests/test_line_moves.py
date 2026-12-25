@@ -26,12 +26,31 @@ def test_a_deleted_line_does_not_hand_its_letters_to_the_next_line_of_the_same_t
     assert app.project.letters == [{"n": 2, "text": "후렴", "times": [9.1, 9.4]}]
 
 
-def test_a_restored_line_gets_its_letters_back_on_its_own_number(tmp_path):
+def test_a_deleted_line_put_back_gets_its_letters_again(tmp_path):
     app = app_with(tmp_path, LINES, LETTERS)
     app.update({"lines": [[3.0, "첫 줄"], [9.0, "후렴"]]})
     app.update({"lines": [[3.0, "첫 줄"], [6.0, "후렴"], [9.0, "후렴"]]})
-    # the deleted line's own letters went with it; the other line is back on number 3
+    assert app.project.letter_times() == (
+        (6.0, "후렴", (6.1, 6.4)),
+        (9.0, "후렴", (9.1, 9.4)),
+    )
+    assert app.project.letters == LETTERS
+
+
+def test_an_edit_undone_gets_its_letters_again(tmp_path):
+    app = app_with(tmp_path, LINES, LETTERS)
+    app.update({"lines": [[3.0, "첫 줄"], [6.0, "후렴!"], [9.0, "후렴"]]})
     assert app.project.letter_times() == ((9.0, "후렴", (9.1, 9.4)),)
+    app.update({"lines": [list(x) for x in LINES]})
+    assert app.project.letters == LETTERS
+
+
+def test_a_parked_entry_is_not_taken_by_a_line_of_the_same_text_elsewhere(tmp_path):
+    app = app_with(tmp_path, LINES, LETTERS[:1])
+    app.update({"lines": [[3.0, "첫 줄"], [9.0, "후렴"]]})
+    assert app.project.letter_times() == ()
+    # kept, parked: number 0 with the start of the line it belongs to
+    assert app.project.letters == [{"n": 0, "text": "후렴", "times": [6.1, 6.4], "start": 6.0}]
 
 
 def test_an_inserted_line_moves_the_letters_after_it(tmp_path):

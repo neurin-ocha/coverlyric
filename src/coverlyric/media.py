@@ -10,6 +10,15 @@ import sys
 from functools import lru_cache
 
 
+class FfmpegBroken(OSError):
+    """The ffmpeg in use does not run as ffmpeg, so a failed read says nothing about the file (#95).
+    An OSError, as a program that cannot be run is, so every caller that reports a file it could not
+    open reports this too. Its words carry no exit code: the page adds the render's own."""
+
+    def __init__(self) -> None:
+        super().__init__(f"ffmpeg 오류: ffmpeg가 제대로 실행되지 않습니다 ({ffmpeg()})")
+
+
 @lru_cache(maxsize=1)
 def ffmpeg() -> str:
     if exe := os.environ.get("COVERLYRIC_FFMPEG"):
@@ -144,6 +153,8 @@ def duration(path: str) -> float:
     """Length of an audio file in seconds, read from ffmpeg's banner (imageio-ffmpeg ships no ffprobe)."""
     if m := re.search(r"Duration:\s*(\d+):(\d+):(\d+(?:\.\d+)?)", banner(path)):
         return int(m[1]) * 3600 + int(m[2]) * 60 + float(m[3])
+    if not runs():
+        raise FfmpegBroken()
     raise ValueError(f"not an audio file ffmpeg can read: {path}")
 
 
@@ -163,9 +174,7 @@ def samples(
     )
     if run.returncode or not run.stdout:
         if not runs():
-            raise RuntimeError(
-                f"ffmpeg 오류 (종료 코드 {run.returncode}): ffmpeg가 제대로 실행되지 않습니다 ({ffmpeg()})"
-            )
+            raise FfmpegBroken()
         raise ValueError(f"ffmpeg가 이 소리 파일을 읽지 못했습니다: {path}")
     return np.frombuffer(run.stdout, np.float32).reshape(-1, channels)
 

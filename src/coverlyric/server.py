@@ -422,6 +422,9 @@ class App:
             trial.write_bytes(body)
             try:
                 length = media.duration(str(trial))
+            except media.FfmpegBroken:
+                trial.unlink()
+                raise
             except ValueError:
                 trial.unlink()
                 raise ValueError(
