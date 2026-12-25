@@ -81,9 +81,9 @@ def test_an_ffmpeg_error_shows_one_exit_code_on_the_page(tmp_path):
     app = server.App(tmp_path)
     said = "error: ffmpeg 오류 (종료 코드 2): Unrecognized option"
     proc = server.subprocess.Popen(
-        [sys.executable, "-I", "-c", f"print({said!r}); raise SystemExit(1)"],
+        [sys.executable, "-I", "-X", "utf8", "-c", f"print({said!r}); raise SystemExit(1)"],
         stdout=server.subprocess.PIPE,
-        text=True,
+        encoding="utf-8",
     )
     app.proc = proc
     app.job = {"state": "running", "started": time.time()}
