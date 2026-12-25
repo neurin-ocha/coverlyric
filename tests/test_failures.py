@@ -37,7 +37,9 @@ def test_a_failing_encoder_is_shown_with_its_message(tmp_path, monkeypatch, capl
         app.start_render()
         job = wait(app)
     assert job["state"] == "error"
-    assert "ffmpeg 오류" in job["message"] and "종료 코드 1" in job["message"]
+    # ffmpeg's own exit code (Python refusing ffmpeg's options exits 2), shown once
+    assert job["message"].startswith("ffmpeg 오류 (종료 코드 2): ")
+    assert job["message"].count("종료 코드") == 1
     assert job["log"].endswith("coverlyric.log")
     assert "render failed (exit code 1)" in caplog.text
     assert not list((tmp_path / "만든 영상").glob("*.mp4"))
