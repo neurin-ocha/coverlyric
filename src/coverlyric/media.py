@@ -181,6 +181,20 @@ def samples(
     return np.frombuffer(run.stdout, np.float32).reshape(-1, channels)
 
 
+def save_wav(path: str, voice, rate: int) -> None:
+    """One channel of float samples as a 16-bit WAV, turned down when it is over full scale."""
+    import wave
+
+    import numpy as np
+
+    top = max(1.0, float(np.abs(voice).max(initial=0.0)))
+    with wave.open(path, "wb") as f:
+        f.setnchannels(1)
+        f.setsampwidth(2)
+        f.setframerate(rate)
+        f.writeframes(np.round(np.asarray(voice) / top * 32767).astype("<i2").tobytes())
+
+
 def runs() -> bool:
     """Whether the ffmpeg in use runs and says it is ffmpeg, so a failed read can be put on the
     file only when ffmpeg itself works (#95)."""
