@@ -114,8 +114,10 @@ def truth():
     return [[moved(x) for x in e["times"]] for e in LETTERS] + [[moved(x) for x in LAST]]
 
 
-def settled(change=lambda times, scores: None, end=24.0):
+def settled(change=lambda times, scores: None, end=24.0, match=None):
     moves = found()
+    if match is not None:
+        moves[1] = retake.Shift(moves[1].lag, match)
     lines, letters = retake.shifted(LINES, LETTERS, moves)
     times, scores = truth(), [0.9] * 5
     change(times, scores)
@@ -151,6 +153,16 @@ def test_a_line_heard_poorly_where_its_shift_puts_it_is_settled_on_the_shift():
     done, lines = settled(change)
     assert done.unsure == {} and done.lines[1] == lines[1]
     assert done.rows[1]["score"] == 0.2 and 0 < done.rows[1]["aligned"] < retake.AGREE
+
+
+def test_a_line_sung_differently_needs_the_model_to_be_sure():
+    def poorly(times, scores):
+        scores[1] = 0.2
+
+    done, lines = settled(poorly, match=0.6)
+    assert done.unsure == {2: "sung differently, not heard clearly"} and done.lines[1] == lines[1]
+    assert settled(poorly, match=0.8)[0].unsure == {}
+    assert settled(match=0.6)[0].unsure == {}, "the model alone is enough when it is sure"
 
 
 def test_lines_past_the_end_of_a_shorter_take_are_named():

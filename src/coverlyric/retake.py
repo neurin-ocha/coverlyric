@@ -6,7 +6,8 @@ old take is looked for in the new one, and one path of shifts is chosen through 
 a drift or a bar put in is followed while a chorus that comes back does not pull its line away. The
 second is one alignment of every line on the new singing (startcheck), which knows nothing of the
 first. Where the two agree the line is settled: on the aligned time when the model is sure of it, else on
-the shifted one (a voice the model hears poorly still lands near its place). Where they do not, it
+the shifted one (a voice the model hears poorly still lands near its place), unless the singing there
+is not like the old take's either: two poor readings do not vouch for each other. Any other line
 keeps the shifted time and is noted with why, for a look. Needs the "align" extra, like `coverlyric align`."""
 
 from __future__ import annotations
@@ -25,6 +26,7 @@ REACH = 10.0  # seconds a line may move, at least; more when the takes differ mo
 SLOPE = 0.5  # what a second of difference between two lines' shifts costs, against a match of 0..1
 JUMP = 1.0  # the most it costs, so that a part put in or cut out is one jump
 AGREE = 0.25  # seconds between the shifted and the aligned start within which they agree
+ALIKE = 0.7  # the match below which a shift needs a line the model is sure of (a line sung anew)
 
 
 @dataclass(frozen=True)
@@ -185,7 +187,8 @@ def settle(
             if abs(away) > AGREE:
                 why = f"aligned {away:+.2f} s away" + ("" if row.sure else ", not heard clearly")
             elif not row.sure:
-                pass
+                if moves[i].match < ALIKE:
+                    why = "sung differently, not heard clearly"
             elif not before < t + away < ends[i]:
                 why = "order"
             else:
