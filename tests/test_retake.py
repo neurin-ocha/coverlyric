@@ -134,14 +134,23 @@ def test_a_line_both_readings_agree_on_takes_the_aligned_letters():
 def test_a_line_they_do_not_agree_on_keeps_its_shift_and_says_why():
     def change(times, scores):
         times[0] = [t + 1.5 for t in times[0]]
-        scores[1] = 0.2
+        times[1], scores[1] = [t - 0.9 for t in times[1]], 0.2
         times[2] = [times[2][0], times[2][0] + 0.02, times[2][0] + 0.04]
 
     done, lines = settled(change)
-    assert done.unsure[1].startswith("aligned +1.") and done.unsure[2] == "not heard clearly, 0.20"
+    assert done.unsure[1].startswith("aligned +1.") and done.unsure[2].endswith("not heard clearly")
     assert done.unsure[3] == "letters bunched" and set(done.unsure) == {1, 2, 3}
     assert done.lines[:3] == lines[:3]
     assert [r["unsure"] for r in done.rows] == [*(done.unsure[n] for n in (1, 2, 3)), "", ""]
+
+
+def test_a_line_heard_poorly_where_its_shift_puts_it_is_settled_on_the_shift():
+    def change(times, scores):
+        times[1], scores[1] = [t + 0.1 for t in times[1]], 0.2
+
+    done, lines = settled(change)
+    assert done.unsure == {} and done.lines[1] == lines[1]
+    assert done.rows[1]["score"] == 0.2 and 0 < done.rows[1]["aligned"] < retake.AGREE
 
 
 def test_lines_past_the_end_of_a_shorter_take_are_named():
@@ -173,7 +182,9 @@ def song(tmp_path, monkeypatch):
         assert len(media.samples(stem, RATE)) == len(NEW_VOICE), (
             "the new take's voice, once separated"
         )
-        return heard(lines, letters, truth(), [0.9, 0.9, 0.9, 0.2, 0.9])
+        times = truth()
+        times[3] = [t + 1.5 for t in times[3]]
+        return heard(lines, letters, times, [0.9, 0.9, 0.9, 0.2, 0.9])
 
     monkeypatch.setattr(startcheck, "hear", hear)
     monkeypatch.setattr(
@@ -192,7 +203,7 @@ def test_without_write_nothing_changes(song, tmp_path, capsys):
     before = {p.name: p.read_bytes() for p in song.iterdir()}
     assert run("retake", song, tmp_path / "take 2.wav") == 0
     out = capsys.readouterr().out
-    assert "UNSURE not heard clearly, 0.20" in out and "5 lines; unsure: 5" in out
+    assert "s away, not heard clearly" in out and "5 lines; unsure: 5" in out
     assert {p.name: p.read_bytes() for p in song.iterdir()} == before
 
 
@@ -206,7 +217,7 @@ def test_write_makes_the_take_the_song_and_keeps_the_old_files(song, tmp_path, c
     assert (song / "song.wav").is_file()
     kept = [p for p in song.iterdir() if p.name.startswith("project.before-retake-")]
     assert [p.read_bytes() for p in kept] == [old] and got["previous"] == str(kept[0])
-    assert now["notes"] == [{"n": 5, "kind": "unsure", "heard": "not heard clearly, 0.20"}]
+    assert [(note["n"], note["kind"]) for note in now["notes"]] == [(5, "unsure")]
     assert [text for _, text in now["lines"]] == [text for _, text in LINES]
     assert now["lines"][2][0] == pytest.approx(moved(8.0) - align.LEAD, abs=0.001)
     assert now["outputs"][1]["style"]["clip_from"] == 5.0, "the outputs' own times are only listed"

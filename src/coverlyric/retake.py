@@ -5,8 +5,9 @@ Two readings of each line. The first is its shift: the loudness of the singing a
 old take is looked for in the new one, and one path of shifts is chosen through all lines at once, so
 a drift or a bar put in is followed while a chorus that comes back does not pull its line away. The
 second is one alignment of every line on the new singing (startcheck), which knows nothing of the
-first. A line takes the aligned time when the model is sure of it and the two agree; else it keeps the
-shifted one and is noted with why, for a look. Needs the "align" extra, like `coverlyric align`."""
+first. Where the two agree the line is settled: on the aligned time when the model is sure of it, else on
+the shifted one (a voice the model hears poorly still lands near its place). Where they do not, it
+keeps the shifted time and is noted with why, for a look. Needs the "align" extra, like `coverlyric align`."""
 
 from __future__ import annotations
 
@@ -174,17 +175,17 @@ def settle(
     out, unsure, report = list(lines), {}, []
     before = -1.0
     for t, i in order:
-        row, entry, start, why = rows.get(i), None, t, ""
+        row, entry, start, why, away = rows.get(i), None, t, "", None
         if t >= end:
             why = "past the end"
         elif row is None:
             why = "nothing to align"
         else:
             away = -row.off - (align.LEAD if i in heard.lettered else 0.0)
-            if not row.sure:
-                why = f"not heard clearly, {row.score:.2f}"
-            elif abs(away) > AGREE:
-                why = f"aligned {away:+.2f} s away"
+            if abs(away) > AGREE:
+                why = f"aligned {away:+.2f} s away" + ("" if row.sure else ", not heard clearly")
+            elif not row.sure:
+                pass
             elif not before < t + away < ends[i]:
                 why = "order"
             else:
@@ -208,6 +209,8 @@ def settle(
                 "start": start,
                 "lag": moves[i].lag,
                 "match": moves[i].match,
+                "aligned": None if away is None else round(away, 3),
+                "score": None if row is None else row.score,
                 "unsure": why,
                 "text": lines[i][1],
             }
