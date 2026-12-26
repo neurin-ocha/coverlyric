@@ -1349,6 +1349,8 @@ def text(result: dict) -> str:
         tail.append(f"checked {result['checked']} lines; off: {flagged}")
         return "\n".join([*rows, *tail])
     if "retaken" in result:
+        from .retake import worst_first
+
         rows = [
             f"{r['n']:3d} {clock(r['from'])} -> {clock(r['start'])}  shift {r['lag']:+.2f}"
             f" match {r['match']:.2f}  {r['text']}"
@@ -1359,8 +1361,8 @@ def text(result: dict) -> str:
         if "song" in result:
             tail.append(f"the project's song is now {result['song']}")
             tail.append(f"the project before this run: {result['previous']}")
-        unsure = ", ".join(map(str, result["unsure"])) or "none"
-        tail.append(f"{result['retaken']} lines; unsure: {unsure}")
+        unsure = ", ".join(map(str, worst_first(result["lines"]))) or "none"
+        tail.append(f"{result['retaken']} lines; unsure, worst first: {unsure}")
         return "\n".join([*rows, *tail])
     if "words" in result:
         return "\n".join(f"{clock(w['start'])}  {w['word']}" for w in result["words"])

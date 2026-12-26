@@ -221,6 +221,17 @@ def settle(
     return Retaken(out, kept, unsure, report)
 
 
+def worst_first(rows: list[dict]) -> list[int]:
+    """The unsure lines in the order to look at them: those without a second reading, then the two
+    readings furthest apart, then the singing least like the old take's."""
+
+    def signal(r: dict) -> tuple:
+        apart = np.inf if r["aligned"] is None else abs(r["aligned"])
+        return (-apart if apart > AGREE else 0.0, r["match"])
+
+    return [r["n"] for r in sorted((r for r in rows if r["unsure"]), key=signal)]
+
+
 def moved_time(t: float, rows: list[dict]) -> float:
     """Where a time of the old take that hangs on no line falls in the new one, between the lines."""
     at = sorted((r["from"], r["start"] - r["from"]) for r in rows)

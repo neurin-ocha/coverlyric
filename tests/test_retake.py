@@ -165,6 +165,21 @@ def test_a_line_sung_differently_needs_the_model_to_be_sure():
     assert settled(match=0.6)[0].unsure == {}, "the model alone is enough when it is sure"
 
 
+def test_the_unsure_lines_come_worst_first():
+    rows = [
+        (1, 0.05, 0.6),
+        (2, -0.4, 0.9),
+        (3, None, 0.8),
+        (4, 0.02, 0.4),
+        (5, 3.5, 0.5),
+        (6, 0.0, 0.1),
+    ]
+    rows = [
+        {"n": n, "aligned": a, "match": m, "unsure": "" if n == 6 else "why"} for n, a, m in rows
+    ]
+    assert retake.worst_first(rows) == [3, 5, 2, 4, 1]
+
+
 def test_lines_past_the_end_of_a_shorter_take_are_named():
     done, _ = settled(end=20.0)
     assert done.unsure == {6: "past the end"}
@@ -215,7 +230,7 @@ def test_without_write_nothing_changes(song, tmp_path, capsys):
     before = {p.name: p.read_bytes() for p in song.iterdir()}
     assert run("retake", song, tmp_path / "take 2.wav") == 0
     out = capsys.readouterr().out
-    assert "s away, not heard clearly" in out and "5 lines; unsure: 5" in out
+    assert "s away, not heard clearly" in out and "5 lines; unsure, worst first: 5" in out
     assert {p.name: p.read_bytes() for p in song.iterdir()} == before
 
 
