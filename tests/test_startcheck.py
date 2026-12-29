@@ -96,6 +96,9 @@ def test_the_check_hears_the_stem_and_aligns_once(monkeypatch):
     got = startcheck.check("song.wav", lines, [], 0.0, 20.0, stem="voc.wav", note=lambda _: None)
     assert seen["words"] == ["ga", "na"]
     assert seen["stem"] == ("voc.wav", 16000, 3.0, 30.0 + align.AROUND - 3.0)
+    letters = [{"n": 1, "times": [8.0], "repaired": "late"}, {"n": 2, "times": [9.0]}]
+    found = startcheck.hear("song.wav", lines, letters, 0.0, 20.0, stem="voc.wav", note=lambda _: 0)
+    assert found.lettered == {0, 1} and found.repaired == {0}
     assert [(r.n, r.aligned) for r in got] == [(1, 4.0), (2, 5.0)]
 
 
@@ -212,6 +215,59 @@ def test_an_unsure_line_starts_where_the_voice_rises_out_of_a_dip():
     voice = voice_with_onset(3.0)
     assert startcheck.onset(voice, 16000, begin=100.0, near=103.3) == pytest.approx(103.0, abs=0.02)
     assert startcheck.onset(voice, 16000, begin=100.0, near=105.2) is None, "no dip near there"
+
+
+def paused(*pauses, length=20.0, rate=16000):
+    t = np.arange(round(length * rate)) / rate
+    out = 0.3 * np.sin(2 * np.pi * 220 * t)
+    for a, b in pauses:
+        out[(t >= a) & (t < b)] = 0.0005
+    return out.astype(np.float32)
+
+
+@pytest.mark.parametrize(
+    ("start", "aligned", "score", "pauses", "flagged", "stem"),
+    [
+        (5.0, 6.1, 0.4, [(3.0, 6.0)], True, "silent"),
+        (5.0, 6.1, 0.01, [(5.8, 6.0)], True, "onset 6.00"),
+        (5.0, 6.1, 0.01, [], False, "no onset"),
+        (5.0, 6.1, 0.4, [(4.8, 5.0), (5.9, 6.1)], False, "onsets 5.00, 6.10"),
+        (5.0, 6.1, 0.4, [(4.8, 5.0)], False, ""),
+        (5.0, 5.1, 0.1, [], False, ""),
+        (5.0, 5.1, 0.9, [(3.0, 6.0)], True, "silent"),
+    ],
+)
+def test_a_repaired_line_is_judged_on_the_stem_whatever_its_score(
+    start, aligned, score, pauses, flagged, stem
+):
+    found = heard_of([(start, "가")], [(aligned, aligned + 0.3, score)], paused(*pauses))
+    found.lettered = {0}
+    (heard,) = startcheck.judge(found)
+    assert (heard.wrong, heard.doubt) == ("", ""), "a line that was heard is left to the aligner"
+    found.repaired = {0}
+    (got,) = startcheck.judge(found)
+    assert (got.flagged, got.wrong or got.doubt) == (flagged, stem)
+    assert bool(got.wrong) == flagged
+
+
+def test_the_command_says_why_a_repaired_line_is_off_and_which_to_look_at(
+    tmp_path, monkeypatch, capsys
+):
+    folder = project(tmp_path)
+    monkeypatch.setattr(media, "duration", lambda path: 60.0)
+    monkeypatch.setattr(align, "missing", lambda names=(): None)
+    rows = [
+        startcheck.Row(1, "가나", 2.0, 3.0, 3.6, 0.2, doubt="no onset"),
+        startcheck.Row(2, "다", 12.0, 12.8, 13.0, 0.2, wrong="silent"),
+    ]
+    monkeypatch.setattr(startcheck, "check", lambda *a, **k: rows)
+    assert cli.main(parse(["check", str(folder)])) == 4
+    out = capsys.readouterr().out
+    assert "LOOK (no onset)" in out and "OFF (silent)" in out and "look at: 1\n" in out
+    assert cli.main(parse(["check", str(folder), "--json"])) == 4
+    got = json.loads(capsys.readouterr().out.splitlines()[-1])
+    assert got["flagged"] == [2] and got["unsure"] == {"1": "no onset"}
+    assert [r["stem"] for r in got["lines"]] == ["no onset", "silent"]
 
 
 def test_a_held_vowel_spreads_over_its_hold():

@@ -785,7 +785,8 @@ def check_starts(
     write: bool = False,
 ) -> dict:
     """The line starts of the part (as for align) against one alignment of all its lines at once;
-    flagged: the lines whose start is off by more than startcheck.OFF where the model is sure;
+    flagged: the lines whose start is off by more than startcheck.OFF where the model is sure, and
+    the repaired ones the stem says do not start there; unsure: the repaired ones it cannot judge;
     sure: the share of lines the model is sure of. With `write`, the lines move to the alignment
     (startcheck.placed) and the project is saved, the unsure ones noted for a look."""
     from . import align, startcheck
@@ -806,9 +807,7 @@ def check_starts(
         found = startcheck.hear(*args, note=say)
         if found is None:
             raise ValueError("no letters to align in that part")
-        rows = startcheck.judged(
-            startcheck.rows(found.chosen, found.marks, found.letters), found.edges, found.lettered
-        )
+        rows = startcheck.judge(found)
         done = startcheck.placed(found, rows, project.lines)
         project.lines = done.lines
         project.letters = align.merged(project.letters, done.letters)
@@ -832,6 +831,7 @@ def check_starts(
         "lead": lead,
         "from": first,
         "to": last,
+        "unsure": {r.n: r.doubt for r in rows if r.doubt},
         **result,
         "lines": [
             {
@@ -841,6 +841,7 @@ def check_starts(
                 "off": round(r.off, 3),
                 "score": r.score,
                 "flagged": r.flagged,
+                "stem": r.wrong or r.doubt,
                 "edge": r.edge,
                 "text": r.text,
             }
@@ -1324,7 +1325,8 @@ def text(result: dict) -> str:
     if "checked" in result:
         rows = [
             f"{r['n']:3d} {clock(r['start'])} aligned {clock(r['aligned'])} {r['off']:+6.2f}"
-            f" score {r['score']:.2f}{'  OFF' if r['flagged'] else ''}"
+            f" score {r['score']:.2f}{'  OFF' if r['flagged'] else '  LOOK' if r['stem'] else ''}"
+            f"{' (' + r['stem'] + ')' if r['stem'] else ''}"
             f"{'  edge' if r['edge'] else ''}  {r['text']}"
             for r in result["lines"]
         ]
@@ -1344,6 +1346,9 @@ def text(result: dict) -> str:
                 f"moved {len(result['moved'])} lines, {result['kept_lead']:.2f} s before the first"
                 f" letter; unsure: {unsure}"
             )
+        elif result["unsure"]:
+            look = ", ".join(map(str, result["unsure"]))
+            tail.append(f"spread by align, not heard, and the stem cannot tell; look at: {look}")
         if "previous" in result:
             tail.append(f"the project before this run: {result['previous']}")
         tail.append(f"checked {result['checked']} lines; off: {flagged}")

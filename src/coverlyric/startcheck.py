@@ -6,14 +6,15 @@ alignment decides where each line falls. A line whose start is far from that pla
 is sure of it, is flagged; `placed` moves the lines there.
 
 The model hears syllables, not held vowels: a scream or a long "아아아" aligns with a low score and is
-reported but never flagged. Placing such a line takes the voice's first rise out of a dip near where
+reported but not flagged. A line whose letters `align` could not hear and spread itself ("repaired")
+is not left at that: the stem's own loudness says whether it starts there. Placing an unsure line takes the voice's first rise out of a dip near where
 the model put it, and notes the line as unsure either way. Needs the "align" extra, like
 `coverlyric align`."""
 
 from __future__ import annotations
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from statistics import median
 
 import numpy as np
@@ -30,6 +31,7 @@ RATE = 16000
 DIP = 20.0  # dB under the voice's sung level that count as a pause before an onset
 RISE = 8.0  # dB under it that count as singing again
 REACH = 0.6  # seconds from the aligned start an onset is looked for
+QUIET = 0.3  # seconds of silence at a line's start that show nothing is sung there
 KEPT = 0.5  # most seconds of lead before the first letter that placing keeps
 FEW = 3  # sure lines, at least, that a lead is measured from
 
@@ -48,6 +50,8 @@ class Row:
     lead: float = 0.0
     # First or last line of a stretch cut out of the song: its neighbours sing into it.
     edge: bool = False
+    wrong: str = ""  # why the stem says a repaired line does not start there
+    doubt: str = ""  # why the stem cannot say it of a repaired line
 
     @property
     def off(self) -> float:
@@ -59,7 +63,7 @@ class Row:
 
     @property
     def flagged(self) -> bool:
-        return abs(self.off) > OFF and self.sure and not self.edge
+        return bool(self.wrong) or abs(self.off) > OFF and self.sure and not self.edge
 
 
 @dataclass
@@ -76,6 +80,7 @@ class Heard:
     begin: float  # song seconds of the voice's first sample (at RATE)
     edges: set[int]  # line indices at the ends of a stretch cut out of the song
     lettered: set[int]  # line indices whose project start is a letter time
+    repaired: set[int] = field(default_factory=set)  # line indices whose letters were not heard
 
 
 def picked(
@@ -248,7 +253,35 @@ def hear(
         begin=begin,
         edges=edges,
         lettered={int(e["n"]) - 1 for e in letters if e.get("times")},
+        repaired={int(e["n"]) - 1 for e in letters if e.get("times") and e.get("repaired")},
     )
+
+
+def judge(found: Heard) -> list[Row]:
+    """The rows of `found`, with the repaired lines held against the stem too."""
+    out = judged(rows(found.chosen, found.marks, found.letters), found.edges, found.lettered)
+    return [
+        on_stem(r, found) if r.n - 1 in found.repaired and not r.edge and not r.flagged else r
+        for r in out
+    ]
+
+
+def on_stem(row: Row, found: Heard) -> Row:
+    """A repaired line judged by the stem's loudness, whatever the aligner's score. It is wrong when
+    the voice is silent at its start, or comes out of a pause where the aligner puts the line and not
+    where the project does. It stands when the two starts agree, or the voice comes out of a pause at
+    the project's start alone. Otherwise the stem cannot tell, and the line needs a look."""
+    heard = found.voice, found.rate, found.begin
+    if silent(*heard, row.start):
+        return replace(row, wrong="silent")
+    if abs(row.off) <= OFF:
+        return row
+    here, there = onset(*heard, row.start, OFF), onset(*heard, row.aligned, OFF)
+    if there is not None and here is None:
+        return replace(row, wrong=f"onset {there:.2f}")
+    if here is not None and there is None:
+        return row
+    return replace(row, doubt="no onset" if here is None else f"onsets {here:.2f}, {there:.2f}")
 
 
 def check(
@@ -264,24 +297,41 @@ def check(
     found = hear(path, lines, letters, start, end, stem, note)
     if found is None:
         return []
-    return judged(rows(found.chosen, found.marks, found.letters), found.edges, found.lettered)
+    return judge(found)
 
 
-def onset(voice: np.ndarray, rate: int, begin: float, near: float) -> float | None:
-    """The voice's first rise out of a dip within REACH seconds of `near` (song seconds), nearest to
-    it: a 20 ms frame within RISE dB of the voice's sung level after one DIP dB or more under it in
-    the 0.1 s before. None when the voice does not pause there."""
+def loudness(voice: np.ndarray, rate: int) -> tuple[np.ndarray, float] | None:
+    """The voice's level in dB per 20 ms frame, and the level it is sung at."""
     hop = rate // 50
     count = len(voice) // hop
     if count < 6:
         return None
     level = 20 * np.log10(np.sqrt((voice[: count * hop].reshape(count, hop) ** 2).mean(1)) + 1e-9)
     loud = level[level > np.percentile(level, 40)]
-    if not loud.size:
+    return (level, float(np.median(loud))) if loud.size else None
+
+
+def silent(voice: np.ndarray, rate: int, begin: float, at: float) -> bool:
+    """Whether the voice stays DIP dB or more under its sung level for the QUIET seconds from `at`."""
+    if (known := loudness(voice, rate)) is None:
+        return False
+    level, sung = known
+    k = round((at - begin) * 50)
+    part = level[max(k, 0) : k + round(QUIET * 50)] if k >= 0 else level[:0]
+    return bool(part.size) and float(part.max()) <= sung - DIP
+
+
+def onset(
+    voice: np.ndarray, rate: int, begin: float, near: float, reach: float = REACH
+) -> float | None:
+    """The voice's first rise out of a dip within `reach` seconds of `near` (song seconds), nearest to
+    it: a 20 ms frame within RISE dB of the voice's sung level after one DIP dB or more under it in
+    the 0.1 s before. None when the voice does not pause there."""
+    if (known := loudness(voice, rate)) is None:
         return None
-    sung = float(np.median(loud))
-    lo = max(5, int((near - REACH - begin) * 50))
-    hi = min(count, int((near + REACH - begin) * 50) + 1)
+    level, sung = known
+    lo = max(5, int((near - reach - begin) * 50))
+    hi = min(len(level), int((near + reach - begin) * 50) + 1)
     found = [
         k
         for k in range(lo, hi)
